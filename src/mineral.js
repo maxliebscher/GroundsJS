@@ -65,8 +65,13 @@ export function mineralMap(gravel = false, fineSoil = false) {
 }
 
 export const mineralGLSL = `
-uniform sampler2D gMineral;
-void mineral(vec2 p, vec2 dx, vec2 dy, inout Surface s){
+#ifdef WOOD_GRAIN
+float gTimber=0.;
+#endif
+#ifdef MIXED_SNOW
+float gSnowShare=0.;
+#endif
+void sampleMineral(vec2 p, vec2 dx, vec2 dy, inout Surface s){
   const mat2 turn=mat2(.8,.6,-.6,.8);
 #ifdef CAMP_SOIL
   p*=2.666667; dx*=2.666667; dy*=2.666667;
@@ -90,7 +95,7 @@ void mineral(vec2 p, vec2 dx, vec2 dy, inout Surface s){
   // Reproject grain onto the two wall planes. Derivatives include the
   // actual vertical displacement, so the wall gets the same grain pitch.
   vec3 du=dFdx(gWp), dv=dFdy(gWp);
-  vec3 face=abs(normalize(cross(du,dv)));
+  vec3 face=gFace(du,dv);
   if(face.y<.96){
     float pitch=1.23*512./float(textureSize(gMineral,0).x);
     vec4 wall=mix(textureGrad(gMineral,gWp.xy*pitch,du.xy*pitch,dv.xy*pitch),
@@ -102,19 +107,47 @@ void mineral(vec2 p, vec2 dx, vec2 dy, inout Surface s){
     b*=1.-bank;
   }
 #endif
-  float mid=smoothstep(.0007,.003,max(length(dx),length(dy)));
+  float footprint=max(length(dx),length(dy));
+  float mid=smoothstep(.0007,.003,footprint);
   float strength=smoothstep(.22,.85,s.rough)*(1.-s.metal*.7);
+#ifdef MIXED_SNOW
+  strength*=1.-gSnowShare;
+#endif
+#ifdef WOOD_GRAIN
+  strength*=1.-.605*gTimber;
+#endif
   s.colour*=max(.24,1.+strength*(a.r*1.14+b.r*.86+c.r*(.42+.86*mid)));
   s.slope+=strength*(a.gb+.74*b.gb*turn+(.42+.64*mid)*c.gb*skew);
   s.rough+=strength*(a.a*.34+b.a*.19+.22*c.a);
+}
+#ifdef SAND_GRAIN
+float gSand=0.;
+#endif
+void mineral(vec2 p, vec2 dx, vec2 dy, inout Surface s){
+#ifdef SAND_GRAIN
+  // The smaller projection belongs to the deposit. Never change its
+  // pitch while blending. Keep the two slope variances independent.
+  Surface fine=s;
+  if(gSand>0.){
+    sampleMineral(p*3.35,dx*3.35,dy*3.35,fine);
+    fine.slope=mix(s.slope,fine.slope,.44);
+    fine.colour=mix(s.colour,fine.colour,.61);
+  }
+  if(gSand<1.)sampleMineral(p,dx,dy,s);
+  s.slope=mix(s.slope,fine.slope,gSand);
+  s.colour=mix(s.colour,fine.colour,gSand);
+  s.rough=mix(s.rough,fine.rough,gSand);
+#else
+  sampleMineral(p,dx,dy,s);
+#endif
 }`
 
 // A compressed lower layer of pine needles. Later strokes cover the shadows
 // of earlier ones. Wrapping the strokes themselves keeps every mip seamless.
-let fibres, fallen
-export function needleMap(leaves = false) {
+let fibres, fallen, sprays
+export function needleMap(leaves = false, forest = false) {
   const n = 512
-  if (!fibres) {
+  if (!forest && !fibres) {
     fibres = new Uint8Array(n * n * 4)
     for (let i = 0; i < 5800; i++) {
       const [x, z, r, u] = hash4(i, 4, 284),
@@ -142,13 +175,51 @@ export function needleMap(leaves = false) {
       }
     }
   }
-  const t = new DataTexture(leaves ? (fallen ??= leafBed(fibres.slice(), n)) : fibres, n, n)
+  const bytes = forest ? (sprays ??= pineBed(n)) : leaves ? (fallen ??= leafBed(fibres.slice(), n)) : fibres
+  const t = new DataTexture(bytes, n, n)
   t.wrapS = t.wrapT = RepeatWrapping
   t.minFilter = LinearMipmapLinearFilter
   t.magFilter = LinearFilter
   t.generateMipmaps = true
   t.needsUpdate = true
   return t
+}
+// Each texel spans one millimetre. A spray of fallen needles shares a
+// direction, but each blade bends and tapers separately. R and the slopes
+// are coverage weighted so thin strands also read in the mip levels.
+function pineBed(n) {
+  const bed = new Uint8Array(n * n * 4), mask = n - 1
+  for (let k = 0; k < bed.length; k += 4) bed[k + 1] = bed[k + 2] = 128
+  for (let i = 0; i < 318; i++) {
+    const [x, z, turn, count] = hash4(i, 2, 286)
+    for (let j = 0; j < 2 + Math.floor(5 * count); j++) {
+      const [a, b, d, r] = hash4(i, j, 287)
+      const [bend, hue, size] = hash4(i, j, 288)
+      const angle = 6.283 * turn + 1.64 * (d - .5)
+      const u = Math.cos(angle), v = Math.sin(angle)
+      const length = 32 + 47 * r, width = .63 + .36 * size
+      const start = x * n + 69 * (a - .5), base = z * n + 69 * (b - .5)
+      for (let k = 0; k <= length; k++) {
+        const t = k / length, bow = (bend - .5) * 29 * t * (1 - t)
+        const px = start + u * k - v * bow, pz = base + v * k + u * bow
+        const cx = Math.round(px), cz = Math.round(pz)
+        for (let l = -2; l <= 2; l++) for (let m = -2; m <= 2; m++) {
+          const ix = cx + m, iz = cz + l
+          const along = u * (ix - px) + v * (iz - pz)
+          if (Math.abs(along) > .5) continue
+          const side = u * (iz - pz) - v * (ix - px)
+          const cover = Math.min(1, width * (1 - .73 * t * t) + .5 - Math.abs(side))
+          if (cover <= 0) continue
+          const at = 4 * ((ix & mask) + n * (iz & mask)), rest = 1 - cover
+          bed[at] = rest * bed[at] + cover * (54 + 157 * hue) * (1 - .16 * t + .18 * side)
+          bed[at + 1] = rest * bed[at + 1] + cover * (128 - 82 * side * v)
+          bed[at + 2] = rest * bed[at + 2] + cover * (128 + 82 * side * u)
+          bed[at + 3] = rest * bed[at + 3] + cover * 255
+        }
+      }
+    }
+  }
+  return bed
 }
 // Dark fallen leaves under the curled geometry. Each carries a rib, side
 // veins, scalloped edges and a short shadow on the layer below.

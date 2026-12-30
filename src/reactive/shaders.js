@@ -164,7 +164,7 @@ void main() {
   float broken = max(bank, (1. - n.y) * smoothstep(.02, .22, pressed));
   float sky = clamp(.54 + .46 * n.y - vState.w * .58, .22, 1.);
   float shadow = getShadowMask();
-  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS == 1
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS == 1 && NUM_POINT_LIGHT_SHADOWS == 0 && NUM_SPOT_LIGHT_SHADOWS == 0
     // A small moving directional map may end on the visible ground.
     // Feather its last texels without losing local occlusion in a print.
     vec3 sc = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
@@ -211,7 +211,7 @@ void main() {
     vec3 scatter = skyColour * blue * sky * ao;
     vec3 direct = sunlight * (.036 + .687 * ndl) * light * (1. - .39 * sink);
     colour = (scatter + direct) * frost * crustLight * (1. - .07 * pressed);
-    vec3 h = normalize(groundSun + eye);
+    vec3 h = groundHalf(groundSun + eye);
     float sparkle = smoothstep(.783, .99, facets.b) * smoothstep(.18, .64, dot(h, n));
     sparkle *= smoothstep(.33, .85, grains2.a) * micro * smoothstep(.64, .94, vNormalGround.y) * (1. - .84 * pressed);
     colour += sunlight * light * (sparkle * 1.19 + .025 * pow(max(0., dot(n, h)), 17.));
@@ -233,7 +233,7 @@ void main() {
     colour = earth * (skyColour * sky + sunlight * ndl * light) * ao;
     float fresnel = pow(1. - max(0., dot(eye, n)), 4.);
     rough = .87 - .53 * damp;
-    vec3 halfway = normalize(groundSun + eye);
+    vec3 halfway = groundHalf(groundSun + eye);
     float glint = pow(max(0., dot(n, halfway)), mix(9., 320., pow(1. - rough, 3.)));
     vec3 reflected = mix(skyColour * vec3(1.42, 1.08, .83), sceneActive ? skyColour * vec3(2.42, 1.87, 1.38) : vec3(.63, .73, .8), fresnel);
     colour += reflected * (.008 + .166 * fresnel) * damp * damp * sky * ao;
@@ -279,7 +279,7 @@ void main() {
     float smoothBed = smoothstep(.33, .79, n.y);
     colour += wet * (.11 + damp * .22 + lug * .088) * sheen * skyColour * smoothBed;
     colour += sunlight * light * (.013 + wet * .093 + damp * .083 - lug * .028)
-      * pow(max(0., dot(n, normalize(groundSun + eye))), 33. + damp * 28.);
+      * pow(max(0., dot(n, groundHalf(groundSun + eye))), 33. + damp * 28.);
     rough = .96 - wet * .53;
   }
   colour *= 1. - .21 * scuff;

@@ -116,6 +116,10 @@ const court = createSurfaces({
 const step = court.surfaceAt(0, 0) // { height, normal, kind: 'stone', wet, ... }
 ```
 
+On medium and high, [material refinements](docs/SURFACES.md#material-refinements) shade joints in low sun and let a layer fill hollows first. As you raise `setWetness`, pores darken before a film shines. Lower it to see damp rims. Pass `living: false` to turn all three effects off, or `living: { cavities: false }` to disable just one. Low skips all three.
+
+Use `layers: ['snow']` for soft drifts with a worn path or add `wear: 0` for fresh powder. For a mesh you deform yourself, [createSnowSurface](docs/SNOW-SURFACE.md) lights the changing relief and adds crystals near the camera.
+
 ## WebGPU
 
 Import from `groundsjs/nodes` when using [WebGPURenderer](https://threejs.org/docs/pages/WebGPURenderer.html). The same entry works with its WebGL2 backend. The main entry and the existing subpaths keep their original WebGL materials and do not import the node implementation.
@@ -138,7 +142,7 @@ await renderer.compileAsync(scene, camera) // Once before showing the scene
 renderer.render(scene, camera)
 ```
 
-The current version passed **500 of 500 image comparisons** in close and plan views on an RTX 3080 Laptop with Chrome 159 and Three r187. On a 0–255 scale, the highest RGB mean absolute error was 2.732 with WebGPU and 0.072 with WebGL2 nodes. See the [shader inventory and measurements](docs/NODES.md#parity-notes).
+The published baseline, before the material refinements, passed **500 of 500 image comparisons** in close and plan views on an RTX 3080 Laptop with Chrome 159 and Three r187. On a 0–255 scale, the highest RGB mean absolute error was 2.732 with WebGPU and 0.072 with WebGL2 nodes. See the [shader inventory and measurements](docs/NODES.md#parity-notes).
 
 The node entry remains **experimental** because hardware validation covers one GPU, browser and Three.js revision. “Compared” refers to the default catalogue scenes in that comparison. Other options also have offline shader tests.
 
@@ -151,7 +155,7 @@ The node entry remains **experimental** because hardware validation covers one G
 | `bakeContacts` | Compared | Compared | Returns a promise. Await it before passing the result to `setContacts` |
 | Paving, stone fields and paths | Compared | Compared | Four paving kinds, eight stone patterns and ten path builders |
 | Baked impressions and reactive tracks | Compared | Compared | Snow, mud, sand and wet sand. A changed packed bed uploads once in full per draw cycle |
-| Litter, moss, lichen and algae | Compared | Compared | Nine litter beds and ten growth modes |
+| Litter, moss, lichen and algae | Compared | Compared | Nine original litter beds and ten growth modes. The forest and shingle beds have a separate [comparison](docs/NODES.md) |
 | `createFlow` and `createFlowView` | Compared | Compared | Import both from `groundsjs/nodes`. The view requires filterable 32-bit float textures and float render targets |
 | Custom GLSL | Limited | Limited | Only the constructs used by GroundsJS are translated. Unsupported statements fail at material build time |
 
@@ -232,6 +236,7 @@ import { createLitter } from 'groundsjs'
 
 const bed = createLitter({
   bedType: 'autumn', layers: ['slabs'], size: [8, 12], seed: 42,
+  species: ['oak', 'beech', 'birch'], season: 'autumn', decay: .38,
   density: 320, pressure: (x, z) => Math.exp(-18 * (x - 0.12 * Math.sin(z)) ** 2)
 })
 scene.add(bed.group)
@@ -239,7 +244,7 @@ scene.add(bed.group)
 bed.update(camera, seconds)
 ```
 
-Placement happens once at construction. Use `transport` to move pieces before settling and `deposit` to concentrate them. Query footing with `bed.surfaceAt(x, z)`, change wetness with `bed.setWetness(value)` and release resources with `bed.dispose()`. TypeScript exposes `CreateLitterOptions` and `LitterBed`.
+Use `bedType: 'forest'` for [mixed litter](https://maxliebscher.github.io/GroundsJS/examples/litter.html?bed=forest&view=eye) or `'shingle'` for [small stones and pebbles](https://maxliebscher.github.io/GroundsJS/examples/litter.html?bed=shingle&view=near). [Placement](docs/API.md#createlitteroptions) happens once at construction. Use `transport` to move pieces before settling and `deposit` to concentrate them. Query footing with `bed.surfaceAt(x, z)`, change wetness with `bed.setWetness(value)` and release resources with `bed.dispose()`. TypeScript exposes `CreateLitterOptions` and `LitterBed`.
 
 ## Ways and winter
 

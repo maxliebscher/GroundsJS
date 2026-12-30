@@ -23,7 +23,12 @@ const operations = {
     'transpose uintBitsToFloat any all lessThan greaterThan greaterThanEqual lessThanEqual'
   ).split(' ').map(name => [name, T[name]])),
   inversesqrt: T.inverseSqrt,
-  mat2: (...args) => args.length === 3 ? T.mat2(T.vec2(args[0], args[1]), args[2]) : T.mat2(...args),
+  mat2: (...args) => {
+    if (args.length !== 3) return T.mat2(...args)
+    // The pair of components may occur in any of the three positions.
+    const components = T.vec4(...args)
+    return T.mat2(components.xy, components.zw)
+  },
   // GLSL mod uses floor division, including at negative world coordinates.
   mod: (x, y) => x.sub(y.mul(x.div(y).floor())),
   // Some original masks have descending edges. Define the same cubic for
@@ -111,9 +116,32 @@ export function stage(recipe, uniforms, bindings, calls = {}, webgl = false) {
     projectionMatrix: T.cameraProjectionMatrix, modelMatrix: T.modelWorldMatrix,
     modelViewMatrix: T.modelViewMatrix, normalMatrix: T.modelNormalMatrix,
     position: T.positionGeometry, uv: T.attribute('uv', 'vec2'), gl_InstanceID: T.int(T.instanceIndex),
+    gl_VertexID: T.int(T.vertexIndex),
   }, bindings)
   const { functions, fields } = recipe
   const helpers = new Map()
+  // A custom helper may share a name with a built-in one. Only lift it
+  // if all its dependencies are available outside the stage's main().
+  const stageNames = new Set(['position', 'uv', 'gl_InstanceID', 'gl_VertexID', ...Object.keys(bindings)])
+  for (const decl of recipe.globals) if (decl.storage !== 'uniform') stageNames.add(decl.name)
+  const localReads = new Map()
+  function readsLocal(name) {
+    if (localReads.has(name)) return localReads.get(name)
+    const fn = functions.get(name)
+    function reads(node) {
+      if (!node || typeof node !== 'object') return false
+      if (node.op === 'name') {
+        if (name === 'gTex' && (node.name === 'gDx' || node.name === 'gDy')) return false
+        return stageNames.has(node.name) && !fn.parameters.some(p => p.name === node.name)
+      }
+      if (node.op === 'call' && (node.name === 'gTex' || (functions.has(node.name) && readsLocal(node.name)))) return true
+      for (const key in node) if (reads(node[key])) return true
+      return false
+    }
+    const result = reads(fn.body)
+    localReads.set(name, result)
+    return result
+  }
   const constants = new Map()
   let loopIndex = 0
   const scoped = webgl && !!T.VarNode?.prototype.setAssignable
@@ -149,7 +177,7 @@ export function stage(recipe, uniforms, bindings, calls = {}, webgl = false) {
     if (args.length !== fn.parameters.length) error('invalid arguments for ' + name)
     const reusable = shared.has(name) || (uniforms.dPaint0 && depthReads.has(name)) ||
       (uniforms.bed && bedReads.has(name)) || (uniforms.aggregateMap && name === 'grit')
-    if (reusable && fn.parameters.every(p => p.mode === 'in')) {
+    if (reusable && fn.parameters.every(p => p.mode === 'in') && !readsLocal(name)) {
       // gTex reads the current layer's rotated gradients, which are locals
       // in the caller. Pass their values explicitly across the function boundary.
       if (name === 'gTex') args.push(globals.gDx, globals.gDy)

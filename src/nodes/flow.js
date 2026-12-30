@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to keep solver rows in the same order as the CPU and classic renderer.
 import { Color, DoubleSide, Material, NodeMaterial } from 'three/webgpu'
 import * as T from 'three/tsl'
 import { createFlowView as view } from '../flow/view.js'

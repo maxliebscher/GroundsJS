@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for indexed, pressure-settled leaves and trodden wet soil.
 import { mossBed, mossRise, mossClimate, mossTuft, shoots, growthGLSL } from './moss.js'
 import {
   InstancedMesh,
@@ -13,14 +12,16 @@ import {
   Mesh,
   MeshStandardMaterial,
   Color,
+  Vector4,
 } from 'three'
 import { clamp, smooth, swellNoise } from './surfaces/base.js'
 import { cell } from './surfaces/bake.js'
 import { hash4 } from './hash.js'
 import { form } from './litter/forms.js'
 import { grain } from './litter/grain.js'
+import { finite } from './validation.js'
 
-const value = (v, x, z) => clamp(typeof v === 'function' ? v(x, z) : v)
+const value = (v, x, z) => clamp(typeof v === 'function' ? finite(v(x, z), 'Weather field') : v)
 
 // R moisture, G growth, B retained sediment and litter, A standing water.
 export function weatherField(w, info, wear, height, size, centre) {
@@ -62,12 +63,12 @@ export function weatherField(w, info, wear, height, size, centre) {
 // The lower-frequency climate drives a finer map of retained material.
 // Alpha stores actual rise in metres, shared by mesh, footsteps and scatter.
 
-export function accumulation(w, climate, depth, substrate, heath = false, river = false, packed = false, washed = false, forest = false, ledge = false) {
-  // Orient the cushion field independently for each woodland.
-  // Thick litter restricts the spread of young colonies.
+export function accumulation(w, climate, depth, substrate, heath = false, river = false, packed = false, washed = false, forest = false, ledge = false, woodland = false) {
+  // An old woodland mat grows in connected banks along the damp ground.
   const turn=(w.seed ?? 0)*2.39996323
   const ux=Math.cos(turn), uz=Math.sin(turn)
-  const pitch=.44-.29*clamp(w.litter ?? 0)
+  const carpet = forest && w.growth === 'carpet'
+  const pitch = .44 - .29 * clamp(w.litter ?? 0)
   const sediment = (w.soil ?? 0) + (w.sand ?? 0) + (w.mud ?? 0)
   return (x, z) => {
     const low = Math.max(0, -depth(x, z))
@@ -110,7 +111,7 @@ export function accumulation(w, climate, depth, substrate, heath = false, river 
     const support = substrate && w.moss ? substrate(x, z) : 1
     const tuft = w.growth && w.moss ? mossTuft(x, z, patch, tufts, grit) : smooth(0.47, 0.88, swellNoise(x * 12, z * 12, 140))
     if (w.growth) {
-      refuge = mossBed(w.growth, x, z, refuge, patch, tuft, grit, tufts)
+      refuge = woodland ? .49 + .32 * patch + .26 * tuft : mossBed(w.growth, x, z, refuge, patch, tuft, grit, tufts)
       if (washed && w.growth === 'carpet') {
         // Water migrates over the cement independently of course edges.
         // Fine joints shelter the youngest tufts without defining the mat.
@@ -133,7 +134,7 @@ export function accumulation(w, climate, depth, substrate, heath = false, river 
       }
     }
     const moss = clamp(
-      (w.moss ?? 0) * growth * support * refuge * (0.63 + 0.58 * colony + 0.32 * tuft) * (1 - 0.78 * soil),
+      (w.moss ?? 0) * growth * support * refuge * (woodland ? .89 + .28 * colony + .13 * tuft : .63 + .58 * colony + .32 * tuft) * (1 - 0.78 * soil),
     )
     let cushion = smooth(0.15, 0.89, moss) * (0.006 + 0.009 * tufts + 0.002 * grit + 0.023 * tuft)
     if (river) {
@@ -174,7 +175,21 @@ export function accumulation(w, climate, depth, substrate, heath = false, river 
       const plump=smooth(.13,.62,moss)*smooth(.28,.65,.63*damp+.37*patch)
       cushion+=cap*plump*(.005+.009*pad.h[1])
     }
-    if (forest && w.growth === 'carpet' && moss > .12) {
+    if (woodland) {
+      // The broad sheet continues across young lobes. Never pinch every
+      // cushion at a cell edge or repeat the same dimple at its centre.
+      const along = x * ux + z * uz + .12 * patch
+      const across = z * ux - x * uz + .078 * tuft
+      const lobe = swellNoise(2.4 * along + .9 * across, 3.7 * across - .8 * along, 902)
+      const bank = swellNoise(.84 * along - .4 * across, 1.51 * across + .45 * along + .37 * lobe, 901)
+      const seam = swellNoise(6.7 * along + 3 * across + lobe, 10 * across - 4.7 * along, 903)
+      const old = smooth(.22, .77, .52 * bank + .29 * damp + .27 * patch)
+      const young = smooth(.25, .79, .59 * seam + .25 * tuft + .21 * lobe)
+      const sheet = .006 + .017 * bank + .032 * smooth(.18, .86, lobe) + .002 * tufts
+      const cap = smooth(.38, .82, .58 * young + .42 * tuft)
+      cushion = smooth(.025, .94, moss) * (sheet + .01 * old + (.037 - .023 * old) * cap)
+    } else if (carpet && moss > .12) {
+      // Preserve the support heights of caller-authored climates.
       // Split deep peat into contiguous pads. Collapse the extra rise at
       // bisectors so changing the nearest colony never introduces a step.
       const along=x*ux+z*uz
@@ -230,7 +245,7 @@ export function accumulation(w, climate, depth, substrate, heath = false, river 
           Math.min(0.016, low * 0.58) * (1 - 0.86 * crust))
     // A few loose pieces escape the drift. The remainder accumulate in broken windrows.
     let mat = value(w.litterBed ?? 0, x, z)
-    if (forest && w.growth === 'carpet') {
+    if (carpet) {
       // Low channels catch drifting litter. Wind clears the tops.
       const channel = smooth(.18, .67, drift + .32 * tuft)
       // Forks snag in the lower leaves of a pad even above the channel.
@@ -238,7 +253,7 @@ export function accumulation(w, climate, depth, substrate, heath = false, river 
       mat = clamp(mat * (1 + .91 * channel)) * (1 - (.95-.62*snag) * smooth(.008, .041, cushion))
     }
     // Wind-moved litter also slips off a bare root or a raised shoot.
-    const retained = forest && w.growth === 'carpet'
+    const retained = carpet
       ? (.28+.72*smooth(.06,.41,mat))*(1-.83*smooth(.002,.021,cushion))
       : 1
     const pile = clamp(
@@ -253,6 +268,16 @@ export const weatherGLSL = `
 uniform sampler2D gWeather, gDeposit;
 #ifdef NEEDLES
 uniform sampler2D gNeedles;
+#ifdef LITTER_ATLAS
+uniform vec4 gNeedleWindow;
+#endif
+vec4 needleSample(vec2 uv, vec2 dx, vec2 dy){
+  #ifdef LITTER_ATLAS
+    return textureGrad(gNeedles,gNeedleWindow.xy+fract(uv)*gNeedleWindow.zw,dx*gNeedleWindow.zw,dy*gNeedleWindow.zw);
+  #else
+    return textureGrad(gNeedles,uv,dx,dy);
+  #endif
+}
 #endif
 uniform vec4 gGrowth, gCold, gWash;
 ${growthGLSL}
@@ -277,7 +302,11 @@ void weather(vec2 p, vec3 grain, inout Surface s, inout float wet){
   grain.g=.5+.24*(grain.g-.5);
 #endif
   s.colour = mix(s.colour,fines*(.29+.76*grain.g+.59*fleck.g),soil);
+#ifdef WOODLAND
+  float moss=smoothstep(.13,.77,deposit.r*(.88+.21*grain.g+.18*fleck.r)+.095*(fleck.g-.5));
+#else
   float moss=smoothstep(.15,.64,deposit.r*(.75+.43*grain.g+.28*fleck.r)+.12*(fleck.g-.5));
+#endif
 #ifdef MOSS_JOINTS
   // Erode thin bridges and leave the compacted centres of blocks exposed.
   float shelter=smoothstep(.001,.008,-s.depth);
@@ -337,7 +366,7 @@ void weather(vec2 p, vec3 grain, inout Surface s, inout float wet){
 #ifdef MOSS_JOINTS
   // Project runoff onto the actual face before modifying stone relief.
   // Wider veins fork into short fingers as seepage tapers off.
-  vec3 wallN=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+  vec3 wallN=gFace(dFdx(gWp),dFdy(gWp));
   vec2 riser=wallN.x>wallN.z ? gWp.zy : gWp.xy;
   vec3 fork=texture2D(gNoise,riser*vec2(4.2,2.4)).rgb;
   vec3 vein=texture2D(gNoise,riser*vec2(1.6,.59)+.12*fork.gb).rgb;
@@ -389,7 +418,7 @@ void weather(vec2 p, vec3 grain, inout Surface s, inout float wet){
 #endif
 #ifdef GROWTH
   // Use elevation derivatives for fine normals after coating as well.
-  vec3 plane=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+  vec3 plane=gFace(dFdx(gWp),dFdy(gWp));
   float bankFace=1.-smoothstep(.39,.89,min(mossUp,plane.y));
   vec2 onWall=plane.x>plane.z ? gWp.zy : gWp.xy;
   fleck=mix(fleck,texture2D(gNoise,onWall*13.).rgb,bankFace);
@@ -413,19 +442,37 @@ void weather(vec2 p, vec3 grain, inout Surface s, inout float wet){
   mulch*=.58;
   s.colour*=1.25;
 #endif
+#ifdef FOREST_BED
+  // Old fragments under the needles take on the colour of the soil.
+#ifdef LITTER_MAT
+  mulch*=.34;
+#endif
+  s.colour=mix(s.colour,mix(vec3(.032,.023,.016),vec3(.23,.16,.086),fleck.g*grain.g),mulch*.76);
+#else
   s.colour = mix(s.colour,mix(vec3(.048,.025,.014),vec3(.39,.226,.103),fleck.g*grain.g),mulch*.81);
+#endif
 #ifdef NEEDLES
+  const mat2 spin=mat2(.8,.6,-.6,.8);
+#if defined(FOREST_ROOTS) && defined(GROWTH)
+  if(deposit.b>.04){
+    vec4 fibre=needleSample(spin*p*1.953125+.024*f.rg,spin*gDx*1.953125,spin*gDy*1.953125);
+    float caught=smoothstep(.055,.54,deposit.b)*(1.-.93*moss)*(1.-bankFace);
+    s.colour=s.colour*(1.-caught*fibre.a)+vec3(.56,.328,.142)*fibre.r*caught*(.68+.54*grain.r);
+    s.slope=s.slope*(1.-caught*fibre.a)+(fibre.gb-.502)*spin*caught;
+    s.ao*=1.-.19*mulch;
+  }
+#else
   if(mulch>.04){
-    const mat2 spin=mat2(.8,.6,-.6,.8);
-    vec4 fibre=textureGrad(gNeedles,spin*p*2.7+.13*f.rg,spin*gDx*2.7,spin*gDy*2.7);
+    vec4 fibre=needleSample(spin*p*2.7+.13*f.rg,spin*gDx*2.7,spin*gDy*2.7);
     s.colour=mix(s.colour,vec3(.58,.36,.225)*fibre.r*fibre.r,mulch*.93);
     s.slope=mix(s.slope,(fibre.gb-.5)*spin,mulch*fibre.a);
     s.ao*=1.-.46*mulch;
   }
 #endif
+#endif
 #ifdef FOREST_BED
 #ifdef GROWTH
-  s.colour*=mix(vec3(1.42,1.45,1.12),vec3(1.69,1.81,1.97),moss);
+  s.colour*=mix(vec3(1.21,1.45,1.43),vec3(1.69,1.81,1.97),moss);
 #else
   s.colour*=vec3(1.69,1.81,1.97);
 #endif
@@ -433,7 +480,11 @@ void weather(vec2 p, vec3 grain, inout Surface s, inout float wet){
 #endif
   float pool = smoothstep(.45,.72,(f.a+.23*joint+.18*(grain.r-.5))*gGrowth.b);
   pool*=1.-crust*soil;
+#ifdef LIVING_WET
+  pool*=gLevel;
+#else
   s.colour = mix(s.colour,s.colour*.64+vec3(.029,.044,.055),pool);
+#endif
   wet = max(wet,max(pool,.5*f.r+.18*trap));
   float ice = gCold.g*smoothstep(.15,.72,f.a+.35*joint);
   float frost = gCold.r*f.r*smoothstep(.32,.68,grain.r);
@@ -443,7 +494,12 @@ void weather(vec2 p, vec3 grain, inout Surface s, inout float wet){
   float coat = max(max(moss,soil),snow);
   s.metal *= 1.-max(max(coat,frost),ice);
   s.rough = mix(mix(s.rough,.34,ice),.96,max(coat,frost));
+#ifdef LIVING_WET
+  gPool=max(gPool,pool)*(1.-max(ice,max(snow,frost)));
+  s.slope=mix(s.slope,(fleck.rg-.5)*(.32+.45*moss),coat)*(1.-.94*ice);
+#else
   s.slope = mix(s.slope,(fleck.rg-.5)*(.32+.45*moss),coat)*(1.-.94*max(pool,ice));
+#endif
 #ifdef GROWTH
   s.slope+=leafSlope*moss*(1.-bankFace)*(1.-max(soil,mulch))
     *(1.-max(snow,max(pool,ice)));
@@ -536,7 +592,8 @@ function mossTips(group, material, map, top, size, centre, seed, surface) {
   for (let i = Math.floor(x0); i < x0 + size[0]; i++)
     for (let j = Math.floor(z0); j < z0 + size[1]; j++) {
       const samples = []
-      for (let n = 0; n < 2300; n++) {
+      // Keep exactly the visible prefix, including in fully covered tiles.
+      for (let n = 0; n < 2300 && samples.length < 850 * 4; n++) {
         const [a, b, c, d] = hash4(i, j, seed + 29104 + n)
         const x = i + a,
           z = j + b
@@ -597,11 +654,63 @@ export function setLitterRange(geometry, count) {
   geometry.setDrawRange(0, lo ? ends[lo - 1] : 0)
 }
 
-export function checkLitterMix(w) {
+export function checkWeather(w) {
+  if (!w) return
+  for (const key of ['moss','weeds','litter','soil','sand','mud','ice','snow','frost','puddles','algae','seed']) {
+    if (w[key] != null) finite(w[key], 'Weather ' + key)
+  }
+  for (const key of ['moisture','shade','age','slope','drainage','wear','leafPressure','litterBed']) {
+    if (w[key] != null && typeof w[key] !== 'function') finite(w[key], 'Weather ' + key)
+  }
+  if (w.wind != null) {
+    finite(w.wind[0], 'Weather wind X')
+    finite(w.wind[1], 'Weather wind Z')
+  }
   const mix = w?.litterMix
   if (mix == null || !(w.litter || w.moss || w.weeds)) return
   if (mix.length !== 4 || !mix.every(v => Number.isFinite(v) && v >= 0) || !mix.some(v => v > 0))
     throw new RangeError('Expected four litter weights with positive sum')
+}
+
+// Pad both edges by half a pixel in the view plane. The two interpolated
+// distances give the fraction of a pixel covered even below one pixel wide.
+// Leave the shadow caster, grain coordinates and opaque moss at their real size.
+function filterFibres(source) {
+  const material = source.clone(), compile = source.onBeforeCompile
+  const viewport = new Vector4(), pixel = { value: 0 }
+  material.transparent = material.forceSinglePass = true
+  material.customProgramCacheKey = () => 'grounds-deposits-fibres'
+  material.onBeforeCompile = shader => {
+    compile(shader)
+    shader.uniforms.fibrePixel = pixel
+    shader.vertexShader = 'attribute vec3 fibreAxis; uniform float fibrePixel; varying vec2 fibreEdges;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 padding=vec3(0.);
+        fibreEdges=vec2(1.);
+        if(dot(fibreAxis.xz,fibreAxis.xz)>0.){
+          mat3 basis=mat3(modelViewMatrix);
+          vec3 width=vec3(-fibreAxis.z,0.,fibreAxis.x)*uv.y;
+          vec3 centre=(modelViewMatrix*vec4(position-width,1.)).xyz;
+          vec3 eye=projectionMatrix[3].w==0. ? -centre : vec3(0.,0.,1.);
+          vec3 across=cross(basis*fibreAxis,eye);
+          across*=inversesqrt(max(1.e-16,dot(across.xy,across.xy)));
+          float halfPixel=max(1.e-8,eye.z*fibrePixel);
+          float radius=dot(across,basis*width);
+          padding=(vec3(across.xy,0.)*basis)*(sign(radius)*halfPixel/dot(basis[0],basis[0]));
+          fibreEdges=vec2(step(0.,uv.y),step(uv.y,0.))*(1.+abs(radius)/halfPixel);
+        }
+        transformed+=padding;`)
+    shader.fragmentShader = 'varying vec2 fibreEdges;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 covered=min(fibreEdges,vec2(1.));
+        diffuseColor.a*=max(0.,covered.x+covered.y-1.);`)
+  }
+  function beforeRender(renderer, scene, camera) {
+    const height = renderer.getCurrentViewport ? renderer.getCurrentViewport(viewport).w :
+      renderer.getRenderTarget()?.viewport.w ?? renderer.getViewport(viewport).w * renderer.getPixelRatio()
+    pixel.value = 1 / Math.max(1e-6, height * Math.abs(camera.projectionMatrix.elements[5]))
+  }
+  return { material, beforeRender }
 }
 
 // Batch small folded leaves, splinters and shoots into one shadow caster per tile.
@@ -646,6 +755,7 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
       #endif`,
       )
   }
+  const fibres = !press && forest && w.growth === 'carpet' ? filterFibres(material) : null
   const colour = new Color()
   const mix = w.litterMix ?? [0.46, 0.14, 0.12, 0.28]
   const total = mix.reduce((a, b) => a + b, 0)
@@ -657,7 +767,7 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
   let positions = buffer(24576),
     colours = buffer(24576),
     coords = buffer(16384),
-    states = press ? buffer(24576) : null
+    states = press || fibres ? buffer(24576) : null
   function grow(a) {
     const out = buffer(a.length * 2)
     out.set(a)
@@ -666,9 +776,11 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
   for (let i = Math.floor(x0 / 3); i * 3 < x0 + size[0]; i++)
     for (let j = Math.floor(z0 / 3); j * 3 < z0 + size[1]; j++) {
       let used = 0
-      const indices = press ? [] : null
-      const ends = press ? [] : null
-      function point(x, y, z, t, u, v, load = 0, blade = 0, margin = null) {
+      const indices = states ? [] : null
+      const ends = states ? [] : null
+      // The optional triplet stores either pressed leaf data or a fibre axis.
+      // Pieces that supply all three components share vertices by explicit index.
+      function point(x, y, z, t, u, v, a = 0, b = 0, c = null) {
         if (used * 3 === positions.length) {
           positions = grow(positions)
           colours = grow(colours)
@@ -685,10 +797,10 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
         coords[2 * used] = u
         coords[2 * used + 1] = v
         if (states) {
-          states[offset] = load
-          states[offset + 1] = blade
-          states[offset + 2] = margin ?? 0
-          if (margin == null) indices.push(used)
+          states[offset] = a
+          states[offset + 1] = b
+          states[offset + 2] = c ?? 0
+          if (c == null) indices.push(used)
         }
         used++
       }
@@ -711,7 +823,6 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
         let chance = (w.litter ?? 0) * (0.018 + 0.08 * seam) + 1.85 * pile
         if (press) chance *= .23 + .51 * smooth(.05, .52, value(w.litterBed ?? 1, x, z))
         if (!green && l > chance) continue
-        if (press && indices.length && ends.at(-1) !== indices.length) ends.push(indices.length)
         const species = h * total
         const needle = species < mix[0],
           twig = species < mix[0] + mix[1],
@@ -720,6 +831,7 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
         const broad = press && !green && !bark
         const count = cone || broad ? 1 : green ? 6 : 1 + Math.floor(pile * (needle ? (forest ? 15 : 23) : 3))
         for (let m = 0; m < count; m++) {
+          if (indices?.length && (!press || m === 0) && ends.at(-1) !== indices.length) ends.push(indices.length)
           const [k, f, g, jitter] = hash4(n, m, 926 + i * 13 + j)
           const angle = green ? 6.28 * v + m * 2.4 : 6.28 * (v + 0.62 * (k - 0.5))
           const dx = Math.cos(angle),
@@ -795,10 +907,11 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
             lay(heel + .08, .023, .012, .78)
             continue
           }
-          const base = green ? y : top(sx, sz) + pile * 0.025 * k - (bark ? 0 : 0.004 * f)
+          const curled = needle && !green && forest && w.growth === 'carpet'
+          const base = green ? y : top(sx, sz) + pile * (curled ? .004 : .025) * k - (bark ? 0 : .004 * f)
           const end = green
             ? y + 0.031 + (forest ? 0.095 : 0.071) * u * (1 - m * 0.1)
-            : top(sx + dx * length, sz + dz * length) + 0.002 + pile * 0.018 * f
+            : top(sx + dx * length, sz + dz * length) + .002 + pile * (curled ? .003 : .018) * f
           // A stick bridging a step would stand upright or cut through its wall.
           if (!green && Math.abs(end - base) > length * 0.52 + 0.012) continue
           colour
@@ -859,6 +972,31 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
             }
             continue
           }
+          // A bent strip needs six shared vertices. Store its tangent and
+          // signed half width so both edges get the same projected footprint.
+          function strip(foot, mid, tip, bow, half, knee) {
+            const first = used
+            function pair(t, y, offset, radius, slope) {
+              for (const sign of [-1, 1]) {
+                const side = sign * radius
+                const tone = green ? .74 + .19 * side / width + .22 * t
+                  : (1.12 - (t === 1 ? 0 : .24 * sign)) * (.53 + .61 * t)
+                point(sx + length * t * dx - (offset + side) * dz, y,
+                  sz + length * t * dz + (offset + side) * dx, tone, 2 + t,
+                  fibres ? side : sign, fibres ? dx : 0, fibres ? slope : 0, fibres ? dz : 0)
+              }
+            }
+            pair(0, foot, 0, half, (mid - foot) / (knee * length))
+            pair(knee, mid, bow, green ? .48 * width : .63 * half, (tip - foot) / length)
+            pair(1, tip, 0, .003 * half, (tip - mid) / ((1 - knee) * length))
+            for (let a = first; a < first + 4; a += 2)
+              indices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3)
+          }
+          if (green && fibres) {
+            const foot = base + .002
+            strip(foot, foot + .29 * (end - foot) + .017, end, 0, .55 * width, .29)
+            continue
+          }
           if (green) {
             vertex(0, -0.55, 0)
             vertex(0, 0.55, 0)
@@ -872,10 +1010,23 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
             continue
           }
           if (needle) {
-            vertex(0, -1, 0)
-            vertex(0, 1, 0)
-            vertex(1, 0, 0.001)
-            if(forest && w.growth==='carpet' && m===0 && k<.66){
+            if (curled) {
+              // Keep the average height of the raised midrib.
+              const half = .43 * width
+              const bow = (.19 * jitter - .095) * length
+              const foot = base + .0007
+              const mid = Math.max(.5 * (foot + end) + .0007 + .002 * g,
+                top(sx + .5 * length * dx - bow * dz, sz + .5 * length * dz + bow * dx) + .0006)
+              if (mid - Math.min(foot, end) > length * .53) continue
+              colour.setHex(k < .29 ? 0x6a462d : f < .72 ? 0x9e5e2c : 0xc98d4a)
+                .multiplyScalar((.54 + .67 * jitter) * (1 - .35 * map.get(sx, sz, 0)))
+              strip(foot + .16 * half, mid + .16 * half, end + .32 * half, bow, half, .5)
+            } else {
+              vertex(0, -1, 0)
+              vertex(0, 1, 0)
+              vertex(1, 0, .001)
+            }
+            if(curled && m===0 && k<.33){
               // Taper paired leaflets along a fallen evergreen spray.
               const pairs=3+Math.floor(g*5)
               for(let n=0;n<pairs;n++){
@@ -972,14 +1123,25 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
       g.setAttribute('position', new Float32BufferAttribute(positions.subarray(0, 3 * used), 3))
       g.setAttribute('color', new Float32BufferAttribute(colours.subarray(0, 3 * used), 3))
       if (states) {
-        g.setAttribute('leafState', new Float32BufferAttribute(states.subarray(0, 3 * used), 3))
+        g.setAttribute(press ? 'leafState' : 'fibreAxis', new Float32BufferAttribute(states.subarray(0, 3 * used), 3))
         ends.push(indices.length)
         g.userData.pieceEnds = new Uint32Array(ends)
         g.setIndex(indices)
       }
       g.computeVertexNormals()
+      if (fibres) {
+        // Keep the folded cross-section in the normals without a third row of vertices.
+        const normals = g.attributes.normal.array
+        for (let k = 0; k < used; k++) {
+          const tilt = .32 * Math.sign(coords[2 * k + 1])
+          normals[3 * k] -= tilt * states[3 * k + 2]
+          normals[3 * k + 2] += tilt * states[3 * k]
+        }
+        g.normalizeNormals()
+      }
       g.computeBoundingSphere()
-      const mesh = new Mesh(g, material)
+      const mesh = new Mesh(g, fibres?.material ?? material)
+      if (fibres) mesh.onBeforeRender = fibres.beforeRender
       mesh.name = 'grounds-litter'
       mesh.castShadow = mesh.receiveShadow = true
       group.add(mesh)
@@ -998,7 +1160,7 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
         const distance = view.distanceTo(s.center) - s.radius
         if (m.isInstancedMesh) {
           const fade = w.growth ? 1 - smooth(.16, w.growth==='joints' ? 4.65 : w.growth==='cups' ? 3.23 : 2.45, distance) : 1 - smooth(0.02, Math.min(0.89, range * 0.15), distance)
-          m.count = Math.ceil(Math.min(850, m.userData.fullCount) * fade * fade)
+          m.count = Math.ceil(m.userData.fullCount * fade * fade)
           m.visible = m.count > 0
         } else {
           m.visible = distance < range
@@ -1013,6 +1175,7 @@ export function deposits(w, map, deposit, size, centre, top, joint, surface, exp
         else m.geometry.dispose()
       }
       tips?.dispose()
+      fibres?.material.dispose()
       material.dispose()
     },
   }

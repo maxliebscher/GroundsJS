@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to check both forms of relief preparation.
 // Compile as a consumer through the package export map.
 import * as GL from 'groundsjs'
 import * as G from 'groundsjs/nodes'
@@ -19,6 +18,7 @@ declare const textures: G.GroundTextures
 const camera = new PerspectiveCamera()
 const options: GL.CreateSurfacesOptions = {
   layers: ['sand', { surface: 'lawn', mask: (x, z) => x + z }],
+  living: { cavities: false, wetness: true, reveal: true },
   textures, wetness: 0.3, wear: (x, z) => x * z, quality: 'high',
 }
 const ground: G.SurfacesGround = G.createSurfaces(options)
@@ -44,11 +44,32 @@ const plain = GL.createSurfaces({ layers: ['slabs'], grounds: terrain, material:
 GL.createGroundDepth(plain)
 const field: Float32Array = GL.readField(plain.uniforms.gMap.value)
 G.readField(ground.uniforms.gMap.value, field)
+const film: number = ground.uniforms.gWet.value
+const drying: number = plain.uniforms.gReceding.value
+const switches: G.LivingGroundOptions = { cavities: true, wetness: false }
+GL.createSurfaceMaterial({ layers: ['sand'], living: switches })
 GL.createGroundDepth(GL.createSurfaces(GL.groundPresets.fieldRoad))
 GL.createStoneField({ pattern: 'fan', material: classic })
 G.createStoneField({ pattern: 'fan', material: host })
 G.createLitter({ material: host, weather: null })
-GL.createSurfaceMaterial({ layers: ['slabs'], weather: null })
+const leaves: G.LitterOptions = { species: ['oak', 'birch', 'maple'], season: 'winter', decay: .81 }
+G.createSurfaces({ layers: ['forestFloor'], litter: leaves })
+GL.createLitter({ bedType: 'forest', ...leaves, wetness: .24 }).setWetness(1)
+G.createLitter({ bedType: 'shingle', seed: 54, bakedOnly: true })
+const relief: typeof GL.reliefGLSL = G.reliefGLSL
+relief('inlay', { relief: .008, feature: .08, mean: .002 })
+GL.createSurfaces({ layers: ['forestFloor'], litter: { bakedOnly: true } })
+GL.createSurfaces({ layers: ['forestFloor'], litter: false })
+// @ts-expect-error Only the available deciduous species can be selected.
+GL.createLitter({ species: ['pine'] })
+GL.createSurfaceMaterial({ layers: ['slabs'], weather: null, living: false })
+// @ts-expect-error only documented material controls are accepted
+G.createSurfaceMaterial({ layers: ['sand'], living: { highlights: false } })
+G.createSurfaceMaterial({ layers: ['snow'], state: true, wear: 0 })
+GL.createSurfaces({ layers: ['forestFloor'], outcrops: [], wear: (x, z) => Math.abs(x + z) })
+const bedding: number | undefined = G.getSurface('crackedClay').settle?.(.7, .3)
+// @ts-expect-error a comparison switch is a boolean
+G.createSurfaces({ layers: ['sand'], living: { wetness: .8 } })
 createPaving({ line: [[0, 0], [1, 0]], material: classic })
 buildPath('road', [[-2, 0], [2, 0]])
 const moving = createReactiveGround({ material: 'mud' })
@@ -104,3 +125,45 @@ G.createFlowView(flow, gl)
 G.createGroundDepth(GL.createSurfaces(options))
 // @ts-expect-error readback is asynchronous for both node backends
 const sync: G.BakedContacts = G.bakeContacts(gpu, [], { size: [4, 4] })
+
+const snowOptions: GL.SnowSurfaceOptions = { state: true, sunlight: [.85, .27, -.51], resolution: 136, facets: 128 }
+const snowSample: G.SnowSample = (x, z, out) => {
+  if (x > 10) return null
+  out.height = .01 * z
+  out.pressure = .15
+  out.debris = .01
+  out.normal[1] = 1
+  return out
+}
+const cover: G.SnowSurface = G.createSnowSurface(snowOptions)
+const iceLight: MeshStandardNodeMaterial = cover.clumpMaterial
+cover.invalidate(-.1, -.2, .1, .2, .005)
+const changed: boolean = cover.update(camera, snowSample, gpu)
+const powder: GL.SnowSurface = GL.createSnowSurface({ footprint: (x, z, r) => Math.abs(x + z) / r })
+const white: MeshStandardMaterial = powder.material
+powder.setCentre(1, 0)
+powder.setSun(0, 1, 0)
+powder.update(camera, snowSample, gl)
+// @ts-expect-error a node cover needs the common renderer
+cover.update(camera, snowSample, gl)
+// @ts-expect-error a classic cover needs the classic renderer
+powder.update(camera, snowSample, gpu)
+powder.dispose()
+cover.dispose()
+
+plain.setContacts([{ shade: (x, z) => x + z > 0 ? .5 : 1 }])
+ground.setContacts([{ shade: () => .5 }])
+const contactSize: number = immediate.size[0]
+const mixture: G.SurfaceClodsDescription = {
+  cell: .04, share: .75, radius: [.003, .03],
+  sink: -.2, height: .6, soil: true, shard: false, broken: true, buried: false,
+  accept: (x, z) => x + z > 0, grade: (x, z) => x < z ? mixture : null,
+}
+const rounded: GL.SurfaceClodsDescription = {
+  cell: .05, share: .6, radius: [.006, .012], round: true, oval: .25,
+  site: (i, j, infill, out) => Object.assign(out, {
+    x: i + .5, z: j + .5, radius: infill ? 0 : .25, h: [0, 0, 0, .4],
+  }),
+}
+// @ts-expect-error Loose litter requires the ground mesh and scatter pass.
+GL.createSurfaceMaterial({ layers: ['forestFloor'], litter: { bedType: 'autumn' } })

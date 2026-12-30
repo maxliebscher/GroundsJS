@@ -1,25 +1,23 @@
 # Surfaces
 
-<!-- Modified for matte field concrete, the fractured corner, boot treads, a shallow pool and dry meadow beds. -->
-
 Every surface is one module in `src/surfaces/`. The same fields describe all of them, so a scene, a step sound or an editor never needs a special case.
 
 | Name | Surface | Step kind | Notes |
 | --- | --- | --- | --- |
-| `gravel` | Crushed stone in sand | gravel | Uses the gravel maps, loose stones as geometry |
-| `cartTrack` | Gravel worked by wheels | mud | `getSurface('cartTrack').profile(points)` returns the height field |
+| `gravel` | Crushed stone in sand | gravel | Scoured runs uncover crushed chips. Wear and compaction expose the finer matrix. Loose stones recede from 5 to 7 m |
+| `cartTrack` | Gravel worked by wheels | mud | Same crushed bed. `getSurface('cartTrack').profile(points)` supplies the ruts and crown |
 | `lawn` | Mown grass | grass | Blades as geometry |
-| `bed` | Raked soil | soil | Plants come with `createGround` |
+| `bed` | Raked soil | soil | Interrupted rake ridges, clods, angular screenings and dry fibres |
 | `slabs` | Sawn limestone, 90 × 60 cm | stone | |
-| `cobbles` | Granite setts, 13 × 10 cm, straight courses | stone | |
-| `planks` | Boards 14.5 cm wide along X | wood | Open joints, paired nails |
-| `floorboards` | Indoor strip floor along X, 10 cm × 1.8 m | wood | Tight joints. Worn lanes turn grey and matt, the rest keeps its dark wax |
-| `parquet` | Oak herringbone, 9 × 54 cm | wood | Turn by 45° for the view along a room |
+| `cobbles` | Granite setts about 13 × 10 cm | stone | Drifting courses, irregular cuts, occasional double replacements and granular sand joints |
+| `planks` | Boards 14.5 cm wide along X | wood | Open joints, paired nails, splits along the fibres and dark end grain |
+| `floorboards` | Indoor strip floor along X, 10 cm × 1.8 m | wood | Tight joints and a wax finish. Grain turns around knots. Worn lanes turn grey and matt |
+| `parquet` | Oak herringbone, 9 × 54 cm | wood | Vessels and growth rings turn with each stave. Turn by 45° for the view along a room |
 | `treadPlate` | Rolled steel, plates of 120 × 90 cm | metal | |
-| `asphalt` | Poured floor asphalt | asphalt | Seams every 3 m |
-| `rammedEarth` | Trodden earth | earth | Moves the mesh by about 1.5 cm |
-| `sand` | Sand with wind ripples | sand | Moves the mesh by about 3 cm |
-| `snow` | Soft drifts with filtered crystal highlights | snow | Static layer. Use [reactive ground](REACTIVE.md) for deep footprints and ruts |
+| `asphalt` | Poured floor asphalt | asphalt | Joints every 3 m with a worn tar lip, trowel marks and two grades of aggregate |
+| `rammedEarth` | Trodden earth | earth | Thin cracked plates and embedded grit on a compacted path. About 1.5 cm of mesh relief |
+| `sand` | Sand with wind ripples | sand | Two crossing wave trains with a steeper lee, dark grains and quartz. About 3 cm of mesh relief |
+| `snow` | Wind crust, soft drifts and a compressed path | snow | Set `wear: 0` for [fresh snow](SNOW-SURFACE.md). Use [material state](API.md#createsurfacematerialoptions) for an already displaced mesh |
 | `tilth` | Dug garden or field soil | soil | Clods in the relief and as geometry, moves the mesh by about 3 cm |
 
 Dimensions are design values. Only gravel, cart track and lawn require loaded images.
@@ -38,18 +36,53 @@ The roundel in `romanMosaic`, road markings, junctions, the broken gutter and th
 | `roadSlabs` | Settled, tilted 1.24 × 1.65 m panels |
 | `pavers`, `clinker` | Keyed 200 × 105 mm blocks and 215 × 103 mm fired bricks |
 | `polygonSlabs` | Irregular flags around 30 cm across |
-| `terrazzo`, `largeTerrazzo` | Fine chips on 6 mm centres or angular veined marble on 115 mm centres |
+| `terrazzo`, `largeTerrazzo` | Fine angular chips on 6 mm centres with brass dividers or large veined marble on 115 mm centres |
 | `roadAsphalt` | Fractured pavement, local rectangular repair and interrupted worn stripe parallel to Z |
-| `ballast`, `pebbles` | Angular ballast on 45 mm centres or embedded round stones on jittered 133 mm centres, with smaller stones fitted into the gaps |
+| `ballast`, `pebbles` | Angular ballast on 45 mm centres or flattened river stones of varying size, with smaller pieces packed into the gaps |
 | `desert`, `volcanic` | Red stone pavement and dark volcanic gravel |
-| `forestFloor`, `forestTrack` | Layered needles, bark, fallen cones and green shoots, or twin ruts at 1.38 m gauge with grassy shoulders |
+| `forestFloor`, `forestTrack` | Exposed root forks, moss cushions and curved fallen needles, or twin ruts at 1.38 m gauge with grassy shoulders |
 | `ploughed`, `sown` | Furrows at 340 mm and 160 mm spacing along Z. Turned earth has partly buried 10–250 mm clods |
-| `crackedClay` | Upturned plate edges with dust in two scales of fissures |
+| `crackedClay` | Detached plates, ochre cut faces, deposits at the last wet edge and three scales of cracks |
+| `romanMosaic` | A 3.64 m roundel of 21 mm stones. A star, eight leaves and a woven band end in a broken diamond border |
 | `slush`, `ruttedIce` | Dirty thaw patches and a polished ice strip about 780 mm wide with fractured snow banks |
 
-The default limit is 1120 texels per axis, about 11 mm on a 12 m sheet. Forest litter uses up to 800, forest tracks 970, river pebbles 1152 and large marble 1536. Clay stores signed and unsigned edge distances, crack width and plate tone. The marble stores edge coverage in alpha and the asphalt stores signed fracture distances in red and green. Use small rectangles for fine terrazzo and narrow joints. Bakes are unique to each layer. The largest river pebble bake uses about 6.75 MiB including mipmaps. Use the same angle and scale across adjacent pieces to keep the procedural pattern aligned. Filtered boundaries may still show a seam.
+The default limit is 1120 texels per axis, about 11 mm on a 12 m sheet. Forest litter uses up to 800, forest tracks 970, river pebbles 1152 and large marble 1536. Clay stores signed and unsigned edge distances, crack width and plate tone. The marble stores edge coverage in alpha and the asphalt stores signed fracture distances in red and green. Use small rectangles for fine terrazzo and narrow joints. Bakes are unique to each layer. The largest river pebble bake uses about 6.75 MiB including mipmaps. Pebble layers share a bounded CPU cache of stone positions and sizes, created on first use. Use the same angle and scale across adjacent pieces to keep the procedural pattern aligned. Filtered boundaries may still show a seam.
 
-A separate 512 × 512 grain map stores pigment, two signed slopes and roughness. The shader combines a 200 mm repeat with a rotated 355 mm repeat and a third scale of about 1.56 m. The third scale retains visible grain at eye height as the finer scales filter down. All three use filtered mipmaps. This preserves fine grain when a large plot loses detail in its depth map. It cannot recover an individual fracture or chip smaller than the coarse texel. The washed gravel map uses the same packing with height in the last channel. Its 400 mm repeat is distorted by the slower stain field.
+A separate 512 × 512 grain map stores pigment, two signed slopes and roughness. The shader combines a 200 mm repeat with a rotated 355 mm repeat and a third scale of about 1.56 m. The third scale retains visible grain at eye height as the finer scales filter down. All three use filtered mipmaps. This preserves fine grain when a large plot loses detail in its depth map. It cannot recover an individual fracture or chip smaller than the coarse texel. Loose sand projects the grain at 3.35 times the normal frequency. On a blend, the revealed fraction of sand determines how much of this fine grain remains visible. Wood reduces the mineral grain to let the long fibres show. The washed gravel map uses the same packing with height in the last channel. Its 400 mm repeat is distorted by the slower stain field.
+
+## Wear and drainage
+
+Used alone with a size, `forestFloor`, `cobbles`, `romanMosaic`, `crackedClay` and `snow` include a worn route, shade and drainage. Wear and loose material affect height, colour and how quickly the surface gets wet. The route follows the layer's rotation and scale. Blended layers use the fields you supply.
+
+Set `wear` and `looseness` to numbers or functions of `(x, z)` to replace the defaults. Use group coordinates for a patch and world coordinates for a standalone material. The fields can also use `weather.wear`, `weather.shade` and `weather.drainage`. With a wear function, `setWear(0.5)` restores its original strength. The setter leaves the support mesh in place.
+
+On a single `forestFloor`, omit `weather` for root forks, moss banks, fallen needles and a [loose bed](API.md#createlitteroptions) of leaves, twigs and small stones. Old leaves gather in hollows beneath the fresh ones. Use `litter: { bakedOnly: true }` to keep the litter on the surface without loose meshes, or `litter: false` to keep only the weather scatter. Set `outcrops: []` to omit the roots, supply your own outcrops or use `weather: null` for bare soil. A weather object replaces the forest preset. Root detail shares the soil texture, up to 1280 samples per axis. Use a smaller patch for close bark.
+
+Root forks and separate clay flakes stop at 64 m on either layer axis. Clay also omits loose flakes above 1,296 m² in layer coordinates. Cracks remain visible. Ground queries include roots and moss. Loose fragments are decorative.
+
+## Material refinements
+
+`createSurfaces` and `createSurfaceMaterial` enable all three switches by default on medium and high. Low skips them. Set `living: false` to disable all three. An object changes only the switches you name.
+
+```js
+const ground = createSurfaces({
+  layers: ['sand'],
+  living: { cavities: false } // Keep wetness and reveal.
+})
+ground.setWetness(0.35) // Damp grains
+ground.setWetness(1)    // A continuous film
+ground.setWetness(0.55) // Receding edges
+```
+
+| Switch | Effect |
+| --- | --- |
+| `cavities` | A low sun reaches less of an open joint. Align `setSun` with one directional light. Extra direct lights and traced relief shadows disable this adjustment. |
+| `wetness` | Pores darken first while grain stays rough. A film then adds shine. Drying reverses the sequence and leaves a damp rim. Increasing wetness or calling `setWetness(0)` clears the rim. Local moisture still applies. |
+| `reveal` | Upper layers fill low spots before covering raised edges. The surface and depth pages use the same height and edge rule. |
+
+The switches affect shading. `surfaceAt` uses the support mesh and the layer masks. `createGround` has its own shading.
+
+The pore and film approximation draws on Henrik Wann Jensen, Justin Legakis and Julie Dorsey, *Rendering of Wet Materials*, and G. Pan, Y. Cui, J. Yang and B. Wang, *A Micro-Ellipsoid Model for Wet Porous Materials Rendering*.
 
 ## Field ways
 
@@ -63,8 +96,6 @@ Use `createSurfaces(groundPresets.tractorTrack)` or spread a preset to change it
 | [`leafMud`](media/leaf-mud.webp) | Three 30 cm boot prints pass a shallow pool. A heel presses a leaf into the mud. Use `tread: 'boot'` on a walking line for tread bars, a raised rim and a short toe slide. Set `weather.leafPressure` to a number or a function of X and Z, from 0 for loose leaves to 1 for glossy leaves partly pressed into silt. |
 | [`meadowTrack`](media/meadow-track.webp) | Dry, stony wheel beds 1.53 m apart sit 5–9 cm below torn grass shoulders. Tufts and low herbs grow on the centre strip and verges. Set `imprints.stubble` to a number from 0 to 1 or a function of X and Z to scatter broken straw across the beds. |
 | [`fieldPanels`](media/field-panels.webp) | Large concrete pours with offset diagonal joints. Fractured corners settle in the mesh. Dark earth and moss collect along the cuts, with pale lichen colonies on patches of exposed aggregate. |
-
-After regenerating the field road sheet, run `npm test` with FFmpeg on the path. The image check reads both plan views and compares column means in linear light. The middle 60 cm may be up to 15% brighter than the wheel lanes. A sliding 7.5 cm window also checks for narrow bright bands.
 
 ## Fields
 
@@ -85,6 +116,8 @@ After regenerating the field road sheet, run `npm test` with FFmpeg on the path.
 
 The shader fills `colour` (linear), `slope`, `rough`, `metal`, `ao`, `lit`, `depth` and `pores`. Blending, wetness, puddle film and contact shade follow for all surfaces together. Dust and plant cover are added before the wetness. `pores` says how strongly water darkens the material. Use `gTex(p * s, s)` for noise, `gSeam(distance, halfWidth)` for joints and `reliefGLSL(name, shape)` to turn a depth function into parallax, slopes and small shadows.
 
+Import `reliefGLSL` from either entry. After defining `float inlayDepth(vec2 p)`, append `reliefGLSL('inlay', { relief: .008, feature: .08, mean: .002 })` to your shader helpers. Call `inlayRelief(p, s)` in the surface function. The three values are the maximum depth, typical feature width and mean depth in metres. The depth function returns negative values for recesses.
+
 ## Add your own
 
 ```js
@@ -101,7 +134,7 @@ registerSurface({
 
 ## Cost
 
-GPU time in milliseconds at 2560 × 1440, whole picture minus the same picture without the ground, median and in brackets the 90th percentile of 24 frames. Measured with `lab.tempo()` on a GeForce RTX 3080 Laptop GPU while other programs were using the machine, so single values scatter by several tenths. Read them as an order of magnitude.
+These reference times predate the material refinements. `lab.tempo()` measured the extra GPU time for the ground at 2560 × 1440 on an RTX 3080 Laptop. Values are median milliseconds over 24 frames, with the 90th percentile in brackets. Other applications shared the GPU.
 
 | Surface | high near | high eye level | medium eye level | low eye level |
 | --- | --- | --- | --- | --- |
@@ -125,4 +158,4 @@ Several rows are no faster on the lower levels. The clock of the graphics chip w
 
 Measured later in one separate run at eye level on the high level (20 frames, same graphics chip, other work running): park path 3.72 (4.03), the same view in version 0.2.0 3.76 (4.04), old lawn 4.33 (4.58), planting from afar 4.21 (4.79), hall with lanes and dust 1.38 (1.63), fountain rim 1.45 (1.70), floorboards 1.21 (1.46). Compare these values with each other, not with the table.
 
-`lab.parity(name)` compares `depth()` in JavaScript with the shader at 16,384 points. The largest difference found was below 0.001 mm for slabs, cobbles, planks, floorboards, tread plate and sand.
+`lab.parity(name)` compares `depth()` in JavaScript with the shader at 16,384 points. The analytic checks cover raked soil, slabs, cobbles, planks, floorboards, tread plate, sand, tilth and puddle ice. The CPU and GPU comparison limit is 0.1 mm.

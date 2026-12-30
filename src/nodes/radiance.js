@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated light inputs, projection and raw height output.
 // Reactive terrain and flowing mud own their radiance. Three still owns
 // projection, shadow maps, fog, colour management and tone mapping.
 import { NodeMaterial } from 'three/webgpu'
@@ -13,7 +12,7 @@ import { readRecipe } from './recipe.js'
 const includes = /#include <(?:common|shadowmap_pars_vertex|shadowmap_vertex|fog_pars_vertex|fog_vertex|bsdfs|packing|fog_pars_fragment|lights_pars_begin|shadowmap_pars_fragment|shadowmask_pars_fragment|tonemapping_fragment|colorspace_fragment|fog_fragment)>/g
 
 function shadows(builder) {
-  let mask = T.float(1), directional = 0, coord
+  let mask = T.float(1), directional = 0, point = 0, spot = 0, coord
   if (builder.renderer.shadowMap.enabled && builder.object.receiveShadow && builder.lightsNode) {
     for (const lightNode of builder.lightsNode.getLightNodes(builder)) {
       const light = lightNode.light
@@ -24,6 +23,8 @@ function shadows(builder) {
       lightNode.setupShadow(builder)
       lightNode.colorNode = color
       mask = mask.mul(T.float(lightNode.shadowNode))
+      if (light.isPointLight) point++
+      if (light.isSpotLight) spot++
       if (light.isDirectionalLight) {
         directional++
         const bias = T.reference('normalBias', 'float', light.shadow)
@@ -32,7 +33,7 @@ function shadows(builder) {
       }
     }
   }
-  return { mask, directional, coord }
+  return { mask, directional, point, spot, coord }
 }
 
 export function radianceMaterial(source, vertex, fragment, instanced, position, normal) {
@@ -64,9 +65,10 @@ export function radianceMaterial(source, vertex, fragment, instanced, position, 
   })()
   material.normalNode = T.transformNormalToView(normal ? varyings[normal].normalize() : T.vec3(0, 1, 0))
   material.fragmentNode = T.Fn(builder => {
-    const { mask, directional, coord } = shadows(builder)
+    const { mask, directional, point, spot, coord } = shadows(builder)
     const fs = readRecipe(fragment.replace(includes, ''), {
-      ...defines, NUM_DIR_LIGHT_SHADOWS: directional, ...(directional ? { USE_SHADOWMAP: 1 } : {}),
+      ...defines, NUM_DIR_LIGHT_SHADOWS: directional, NUM_POINT_LIGHT_SHADOWS: point,
+      NUM_SPOT_LIGHT_SHADOWS: spot, ...(directional ? { USE_SHADOWMAP: 1 } : {}),
     })
     const colour = T.vec4(0).toVar()
     stage(fs, uniforms, {

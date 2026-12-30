@@ -2,10 +2,56 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 import { clamp, smooth, swellNoise } from './surfaces/base.js'
+import { hash4 } from './hash.js'
+
+// Exposed pieces of dead wood. Index the source sites in metres, beyond
+// the patch edge, so a fork does not restart at a neighbouring patch.
+export function forestRoots(size, centre, layer) {
+  const { cos, sin, scale } = layer
+  const [w, h] = size, [cx, cz] = centre
+  // Below two texels across a main root, leave the fine litter bed intact.
+  if (Math.max(w, h) > 64 * scale) return null
+  const u = (cx * cos + cz * sin) / scale, v = (cz * cos - cx * sin) / scale
+  const a = .5 * (w * Math.abs(cos) + h * Math.abs(sin)) / scale + 3.8
+  const b = .5 * (w * Math.abs(sin) + h * Math.abs(cos)) / scale + 3.8
+  const roots = []
+  for (let j = Math.floor((v - b) / 2.3); j <= (v + b) / 2.3; j++) {
+    for (let i = Math.floor((u - a) / 2.7); i <= (u + a) / 2.7; i++) {
+      const [x, z, turn, size] = hash4(i, j, 1568)
+      const [fork, bend, run, gap] = hash4(i, j, 1567)
+      if (gap < .17) continue
+      const origin = [i * 2.7 + 1.94 * (x - .5), j * 2.3 + 1.64 * (z - .5)]
+      const angle = 6.283 * turn, radius = .061 + .063 * size
+      function limb(base, bearing, length, r, curvature, count, buried) {
+        const path = [], points = []
+        let [x, z] = base
+        for (let k = 0; k <= count; k++) {
+          path.push([x, z])
+          points.push([scale * (x * cos - z * sin), scale * (z * cos + x * sin)])
+          const direction = bearing + curvature * Math.sin(5.3 * k / count + fork * 4)
+            + .35 * (swellNoise(x * 3, z * 3, 1571) - .5)
+          x += length * Math.cos(direction) / count
+          z += length * Math.sin(direction) / count
+        }
+        roots.push({ kind: 'root', radius: r * scale, points, buried })
+        return path
+      }
+      const trunk = limb(origin, angle, 1.09 + 1.04 * run, radius, .19 + .51 * bend, 12, true)
+      const side = fork < .5 ? 1 : -1
+      limb(trunk[3], angle + side * (.48 + .45 * gap), .61 + .9 * size, .53 * radius, .61, 8)
+      limb(trunk[7], angle - side * (.49 + .45 * size), .44 + .56 * fork, .34 * radius, .52, 6)
+      if (run > .46) limb(trunk[2], angle + 2.64 + .86 * bend, .74 + .28 * gap, .64 * radius, .38, 6)
+    }
+  }
+  const box = [cx - w / 2, cz - h / 2, w, h]
+  return outcropField(roots, box)
+}
 
 // Continuous exposed caps keep footing, shadow caster and litter on one height field.
-export function outcropField(features) {
+export function outcropField(features, grove) {
   const pieces = []
+  const buckets = new Map()
+  const cell = grove ? Math.max(...grove.slice(2)) / 64 : 1
   const bare = [0, 0, 0, 0]
   let across = 0,
     left = Infinity,
@@ -38,7 +84,7 @@ export function outcropField(features) {
           z0 = z + Math.min(0, dz) - pad,
           z1 = z + Math.max(0, dz) + pad
         if (!len) throw new RangeError('Root segments must have length')
-        pieces.push((a, b) => {
+        const segment = (a, b) => {
           if (a < x0 || a > x1 || b < z0 || b > z1) return 0
           const t = clamp(((a - x) * dx + (b - z) * dz) / len),
             u = (i + t) / n
@@ -47,8 +93,21 @@ export function outcropField(features) {
           if (d >= 1) return 0
           across = ((a - x) * dz - (b - z) * dx) / Math.sqrt(len)
           const ridge = 0.077 * Math.cos(23 * d + 7 * u) + 0.075 * (swellNoise(a * 64, b * 64, 85) - 0.5)
-          return r * Math.sqrt(1 - d * d) * (0.74 + 0.25 * Math.sin(13 * u) + ridge)
-        })
+          const exposed = f.buried ? smooth(0, .19, u) : 1
+          return r * Math.sqrt(1 - d * d) * (0.74 + 0.25 * Math.sin(13 * u) + ridge) * exposed
+        }
+        if (!grove) pieces.push(segment)
+        else {
+          const lo = Math.max(0, Math.floor((x0 - grove[0]) / cell))
+          const hi = Math.min(63, Math.floor((x1 - grove[0]) / cell))
+          const top = Math.max(0, Math.floor((z0 - grove[1]) / cell))
+          const end = Math.min(63, Math.floor((z1 - grove[1]) / cell))
+          for (let j = top; j <= end; j++) for (let k = lo; k <= hi; k++) {
+            const key = k + j * 64
+            if (!buckets.has(key)) buckets.set(key, [])
+            buckets.get(key).push(segment)
+          }
+        }
       }
     } else throw new TypeError('Expected stone or root with two or more points')
   }
@@ -61,14 +120,19 @@ export function outcropField(features) {
       near = Math.min(near, z - pad)
       far = Math.max(far, z + pad)
     }
-  sample.box = [left, near, right - left, far - near]
+  sample.box = grove ?? [left, near, right - left, far - near]
+  sample.grove = !!grove
   return sample
-  function sample(x, z) {
+  function sample(x, z, out) {
     if (x < left || x > right || z < near || z > far) return bare
+    const candidates = grove
+      ? buckets.get(clamp(Math.floor((x - grove[0]) / cell), 0, 63) + 64 * clamp(Math.floor((z - grove[1]) / cell), 0, 63))
+      : pieces
+    if (!candidates) return bare
     let bark = 0,
       root = 0,
       stone = 0
-    for (const piece of pieces) {
+    for (const piece of candidates) {
       const h = piece(x, z)
       if (piece.stone) stone = Math.max(stone, h)
       else if (h > root) {
@@ -86,6 +150,11 @@ export function outcropField(features) {
       const splits = smooth(0.28, 0.92, Math.sin(phase) + 0.36 * Math.sin(2.51 * phase))
       relief = 0.0027 * (0.43 - splits) * smooth(0.003, 0.023, root) * (0.45 + warp)
     }
-    return [smooth(0, 0.009, root), smooth(0, 0.009, stone), lift + relief, relief]
+    out ??= []
+    out[0] = smooth(0, 0.009, root)
+    out[1] = grove ? bark : smooth(0, 0.009, stone)
+    out[2] = lift + relief
+    out[3] = relief
+    return out
   }
 }

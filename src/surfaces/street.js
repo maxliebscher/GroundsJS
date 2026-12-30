@@ -228,6 +228,8 @@ export const streets = [
 
 const tram=streets.find(surface=>surface.name==='tramJunction')
 tram.dress=tramHeads
+// Leave a full sweep step and the rail shoulder beyond a rotated cut.
+tram.dressMargin=.15
 tram.swell=(x,z)=>{
   const across=Math.abs(.28*x+.96*z)
   const kerb=1.16-Math.hypot(Math.max(0,5.42-Math.abs(x)),Math.max(0,5.2-across))
@@ -292,6 +294,7 @@ const broken = street('brokenAsphalt', 'Failed gutter', `
   crack*=1.-hole;
   s.depth=-0.012*max(crack,hole);
   s.ao=1.-0.52*crack-0.25*hole;
+  s.lit=jointLight(max(crack,hole),s.lit);
   s.colour*=1.-0.59*crack-0.31*fatigue;
   s.colour=mix(s.colour,vec3(0.063,0.06,0.058)*(0.6+0.84*sand.r),smoothstep(-0.006,0.002,repair));
   float roll=1.-smoothstep(.0,.11,abs(repair+.053*(grain.r-.5)));
@@ -309,9 +312,13 @@ const broken = street('brokenAsphalt', 'Failed gutter', `
   s.rough=mix(s.rough,.39,seal*(1.-peel));
   s.colour=mix(s.colour,vec3(0.089,0.078,0.068)*(0.25+1.48*sand.g),hole);
   // The exposed bedding darkens around the high water mark.
+#ifdef LIVING_WET
+  s.pores=mix(s.pores,.87,hole);
+#else
   float soaked=hole*smoothstep(.03,.38,gWet);
   s.colour*=1.-.39*soaked;
   s.rough=mix(s.rough,.34,soaked);
+#endif
   float brokenLip=1.-smoothstep(.01,.08,abs(pit));
   float spall=step(.51,grain.g)*smoothstep(.59,.72,sand.r)*(1.-smoothstep(.01,.21,abs(pit)));
   s.colour=mix(s.colour,vec3(.39,.297,.21),spall);

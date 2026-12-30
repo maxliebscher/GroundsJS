@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to let numerical passes specify the row convention for grid data.
 import { NodeMaterial, OrthographicCamera, RendererUtils } from 'three/webgpu'
 import * as T from 'three/tsl'
 import { readRecipe } from './recipe.js'

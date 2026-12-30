@@ -1,7 +1,5 @@
 # GroundsJS API
 
-<!-- Updated field texture access and material lifetimes. -->
-
 Units are metres, Y points up, coordinates are XZ.
 
 ### Placement and precision
@@ -85,15 +83,17 @@ One to four surfaces from the [collection](SURFACES.md), blended by masks.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `layers` | required | Names or `{ surface, mask, angle, scale, tint }`. Every layer after the first needs `mask(x, z)` from 0 to 1. `tint` is a colour or three linear factors, also above 1 |
+| `living` | `true` | All [three switches](SURFACES.md#material-refinements) are on at medium and high, off at low. Use `false` to disable all or `{ wetness: false }` to disable only the wet finish. |
 | `tracks` | `null` | `[{ points, width, gauge, strength }]`. Wheels leave fine streaks and two pressed lanes along the line, on loose surfaces such as rammed earth and sand. Colour and fine relief only: give the same points to `createGrounds` for real ruts |
 | `grounds`, `size`, `centre`, `cell` | as above | Height field, extent and mesh spacing |
-| `wetness`, `damp` | `0`, `0` | Overall wetness, plus a local number or function |
-| `wear` | `0.5` | Number or function from 0 to 1. Worn stone shines, wood greys, gravel packs down |
+| `wetness`, `damp` | `0`, `0` | Overall wetness from 0 to 1 plus a local number or function. Pores darken before a film forms. Lower `setWetness` to leave a damp rim and set it to zero to clear the rim. |
+| `wear` | `0.5` or [site field](SURFACES.md#wear-and-drainage) | Number or function from 0 to 1. Worn stone shines, wood greys, gravel packs down |
 | `dust` | `0` | Number or function from 0 to 1. Dust fills joints first and stays thinner in worn lanes |
 | `drops` | `0` | Single drops where `damp` fades out, from 0 to 1. Made for `splash()` |
-| `looseness`, `contacts`, `patches`, `cover`, `tint`, `sun`, `quality` | as above | `looseness` and `tint` act on gravel only, `patches` on lawn only |
+| `looseness`, `contacts`, `patches`, `cover`, `tint`, `sun`, `quality` | as above | `looseness` sets gravel density or the local supply of loose fines on a [prepared bed](SURFACES.md#wear-and-drainage). `patches` controls the lawn |
 | `textures` | | Needed for gravel, cart track and lawn |
 | `material` | new standard material | Caller-owned host for the ground mesh. In `createStoneField` it shades the joint bed. The stones have their own material |
+| `litter` | forest mix on a single default `forestFloor` | Use `false` to skip the loose bed or pass [placement options](#createlitteroptions). The weather layer still supplies needles. |
 | `weather` | surface default | Pass `null` to disable the default weather |
 
 The upper layer settles into joints and hollows of the lower one first. The result has `group`, `mesh`, `layers`, `at(x, z)`, `surfaceAt(x, z, out)`, `update`, `setQuality`, `setWetness`, `setWear`, `setSun`, `setContacts`, `setCover` and `dispose`. With a function for `wear`, `setWear(0.5)` keeps it as given and other values scale it.
@@ -106,9 +106,38 @@ Disposing a borrowed host first also releases the ground and its depth pass. Mat
 
 `createGroundDepth(ground)` requires a regular mesh. An imprint grid already supplies its own relief. This applies to `tractorTrack`, `rutPools`, `leafMud`, `meadowTrack` and `campGround`. For options loaded at runtime, check `if (!ground.grid)` before attaching depth. Call `ground.update(camera)` before `depth.update(renderer, camera)` and dispose of depth before the ground.
 
+Depth quality defaults to `high`. Use `medium` or `low` for smaller maps. Both renderers support standard and reversed depth. Leave `logarithmicDepthBuffer` off when using this pass.
+
+Relief shadows follow one sun. Match `setSun` to the scene's directional light. With several direct lights the same fine shadow affects their combined response. With only point or spot lights the ground skips the sun rays. Puddles, mineral highlights and snow glints can exceed 1 in linear colour. Check them with your scene's exposure and tone mapping.
+
+## createLitter(options)
+
+`createLitter` returns the same ground as `createSurfaces` with loose pieces on top. It defaults to `layers: ['forestFloor']` and an autumn leaf bed. Use `bedType: 'forest'` for moss, needles, leaves, twigs and small stones, or `'shingle'` for chipped stones and rounded pebbles. The other beds are `mulch`, `drift`, `needles`, `verge`, `wall`, `roots`, `ivy` and `crossing`.
+
+| Placement option | Meaning |
+| --- | --- |
+| `seed`, `density` | Repeatable scatter and candidates per square metre at high quality. The forest mix uses 45 candidates and other beds use 160. |
+| `bakedOnly` | Bake the loose pieces into the ground colour and skip their meshes. Defaults to `true` for `bedType: 'forest'` at low quality and `false` otherwise. |
+| `species` | A list of beech, oak, maple, birch, hornbeam or poplar. Repeat a name to weight it. |
+| `season`, `decay` | Spring, summer, autumn (default) or winter in lowercase. Override the usual decay with a number from 0 for fresh litter to 1 for a vein skeleton. |
+| `wind`, `sourceBounds`, `transport` | Drift angle in radians, group-local source rectangle `[minX, minZ, maxX, maxZ]` and optional `(x, z) => [dx, dz]` travel in metres. With transport the source can lie outside the bed. Only pieces landing inside it settle. |
+| `deposit`, `pressure` | Functions of `(x, z)` from 0 to 1. Set the local chance of accumulation and how much the bed is pressed down. |
+
+On a single `forestFloor`, the `forest`, `autumn` and `mulch` beds include a layer of old leaves. Its colour and surface normals follow the hollows, worn paths and obstacles. It adds no meshes. For a cheaper forest with flat silhouettes, pass `litter: { bakedOnly: true }` to `createSurfaces` or `bakedOnly: true` to `createLitter`.
+
+Placement and `bakedOnly` are fixed at construction. Pass `wetness` from 0 to 1 or call `setWetness(value)` to darken and flatten the leaves. Call `update(camera, seconds)` before rendering. Three mesh levels blend into the baked ground colour with distance. Footing queries still return the supporting ground or root. Call `dispose()` when done.
+
 ## createSurfaceMaterial(options)
 
-The same shading for meshes you already have, laid out by world position on XZ. Takes the options above without `grounds` and `cell`. `size` and `centre` are needed for masks, local fields, weather and baked finishes (centre defaults to the origin). `upOnly` leaves steep faces unchanged. `state: true` reads the `groundState` vertex attribute. World positions still include the batch, instance and model transforms. Returns `material`, `setQuality`, `setWetness`, `setWear`, `setSun`, `setContacts`, `setCover` and `dispose`. The last two setters need `size`.
+Use the shading options above on an existing mesh laid out in world XZ. Only `createSurfaces` builds geometry for `litter`, `imprints` and `outcrops` or accepts `grounds` and `cell`. Supply `size` for masks, local fields, weather and baked finishes. The `centre` defaults to the origin. `upOnly` leaves steep faces unchanged. `state: true` reads the `groundState` vertex attribute. World positions still include the batch, instance and model transforms.
+
+Returns `material`, `setQuality`, `setWetness`, `setWear`, `setSun`, `setContacts`, `setCover` and `dispose`. The last two setters need `size`.
+
+On an existing snow mesh, set `state: true` and `wear: 0` to drive compaction from `groundState.y` alone. Supply a four-component vertex attribute with compression from 0 to 1 in the second channel. Use `[0, 0, 0, 0]` for fresh snow. The host supplies displacement and normals. The material changes the finish without moving the vertices.
+
+## createSnowSurface(options)
+
+[Fresh snow](SNOW-SURFACE.md) for a mesh whose height changes. Both entries return a bed material, a material for loose pieces, a nearby crystal group and a local light map. Call `invalidate` over changed bounds, then `update(camera, surfaceAt, renderer)` before drawing. The host retains its mesh and renderer. Call `dispose()` on the snow when finished.
 
 ## Weather and transitions
 
@@ -215,7 +244,7 @@ ploughMaterial(land, { bearing: 0.3, width: 17, ploughed: i => i % 3 === 0 })
 | `balk` | `0.5` | Unploughed edge of each strip in metres |
 | `near`, `far` | `0`, `260` | Distances from the centre between which the land is ploughed |
 | `mask` | none | `(x, z) => 0..1`, read once over the square of `far`: ends the fields at a wood, a road or a village |
-| `soil`, `amount` | dark loam, `1` | Linear colours of furrow and ridge, strength |
+| `soil`, `amount` | dark loam, `1` | Linear colours of furrow and ridge, strength from 0 to 1. Larger amounts use full strength. |
 
 ## Splash
 

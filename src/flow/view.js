@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Limited display geometry independently of the simulation grid.
 import { groundLighting } from '../lighting.js'
 import { aggregate } from './grain.js'
 import { contactMap } from './contact.js'

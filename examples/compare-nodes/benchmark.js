@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to measure sustained, completed batches and isolate CPU submission.
 import { gpuTimer } from './gpu-timer.js'
 import { profileCompilation } from './compilation.js'
 
@@ -133,9 +132,12 @@ async function draw(state, frames, phase, timed) {
     for (let i = 0; i < frames; i++) {
       // Stagger laps and sample at midpoints so adjacent batches and
       // calibration retries never share an endpoint, even for one frame.
-      const angle = 2 * Math.PI * (phase * Math.SQRT2 + (i + 0.5) / frames)
-      camera.position.x = x + 0.012 * Math.cos(angle)
-      camera.position.z = z + 0.012 * Math.sin(angle)
+      if (fixture.pose) fixture.pose((i + .5) / frames)
+      else {
+        const angle = 2 * Math.PI * (phase * Math.SQRT2 + (i + 0.5) / frames)
+        camera.position.x = x + 0.012 * Math.cos(angle)
+        camera.position.z = z + 0.012 * Math.sin(angle)
+      }
       advance?.()
       renderer.render(scene, camera)
     }

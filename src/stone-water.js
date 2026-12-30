@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed pools to use local bounds and scene lighting.
 import { DataTexture, RedFormat, LinearFilter, CircleGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three'
 import { hollows } from './stone-grade.js'
 import { ownerOf } from './ownership.js'

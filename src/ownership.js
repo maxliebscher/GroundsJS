@@ -1,3 +1,6 @@
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 // A classic shader and its optional node adapter have one lifetime.
 // Clones retain texture inputs, never the owner's geometry or relief pass.
 const owners = new WeakMap()
@@ -11,6 +14,21 @@ export function checkHost(material) {
 
 export function ownMaterial(source, borrowed = false, previous) {
   return owners.get(source) ?? new MaterialOwner(source, borrowed, previous)
+}
+
+// A mask, cover or surface callback may throw before the factory returns
+// its dispose handle. Register each resource with the material as it is made.
+export function buildWithMaterial(options, build) {
+  let owner
+  function acquire(source, borrowed) {
+    owner = ownMaterial(source, borrowed)
+    return owner
+  }
+  try { return build(options, acquire) }
+  catch (error) {
+    owner?.release()
+    throw error
+  }
 }
 
 class MaterialOwner {

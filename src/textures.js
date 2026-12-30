@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed map resolution for native modules and bundles.
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace, TextureLoader } from 'three'
 import { textureURLs } from './texture-urls.js'
 
@@ -45,12 +44,28 @@ export function loadTextures(base, anisotropy) {
 export async function loadMaps(base, anisotropy = 8, defaults) {
   const loader = new TextureLoader()
   const dir = base === undefined ? null : String(base)
+  // A sibling request can finish after the first rejection.
+  const owned = new Set()
+  let released = false
+  function dispose() {
+    if (released) return
+    released = true
+    for (const texture of owned) texture.dispose()
+  }
   let maps
   try {
     const urls = dir === null ? defaults() : ['gravel', 'gravel-normal', 'lawn'].map(name =>
       dir + (dir && !dir.endsWith('/') ? '/' : '') + name + '.webp')
-    maps = await Promise.all(urls.map(url => loader.loadAsync(url)))
+    maps = await Promise.all(urls.map(async url => {
+      const texture = await loader.loadAsync(url)
+      if (!owned.has(texture)) {
+        owned.add(texture)
+        if (released) texture.dispose()
+      }
+      return texture
+    }))
   } catch (cause) {
+    dispose()
     if (dir !== null) throw cause
     throw new Error("GroundsJS could not load its WebP maps. Use loadTextures(baseUrl) with the texture directory. " +
       "For example, await loadTextures('https://cdn.jsdelivr.net/gh/maxliebscher/GroundsJS@main/textures')", { cause })
@@ -58,5 +73,5 @@ export async function loadMaps(base, anisotropy = 8, defaults) {
   const [gravel, gravelNormal, lawn] = maps
   for (const t of [gravel, gravelNormal, lawn]) { t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = anisotropy }
   gravel.colorSpace = lawn.colorSpace = SRGBColorSpace
-  return { gravel, gravelNormal, lawn, dispose() { gravel.dispose(); gravelNormal.dispose(); lawn.dispose() } }
+  return { gravel, gravelNormal, lawn, dispose }
 }

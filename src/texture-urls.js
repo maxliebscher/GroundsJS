@@ -1,4 +1,6 @@
-// Added a check for CDN bundles that lack a relative texture directory.
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 export function textureURLs() {
   const { hostname, pathname } = new URL(import.meta.url)
   if (hostname === 'esm.sh' || (hostname.endsWith('.jsdelivr.net') && pathname.split('/').includes('+esm')))

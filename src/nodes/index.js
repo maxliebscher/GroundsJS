@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to match byte attribute inputs across both node backends.
 import { createSurfaces as surfaces } from '../surfaces.js'
 import { createGround as baseGround } from '../ground.js'
 import { prepareBlade } from '../blades.js'
@@ -14,12 +13,15 @@ import { createPaving as pave, createPavingMaterial as pavingMaterial } from '..
 import { buildPath as path, layRoad as lay } from '../paths/index.js'
 import { createStoneField as stones } from '../stone-field.js'
 import { createLitter as litter } from '../litter/index.js'
+import { syncMatrices } from './snow.js'
 
 export { getSurface, registerSurface, surfaceNames } from '../surfaces/index.js'
+export { reliefGLSL } from '../surfaces/base.js'
 export { readField } from '../material.js'
 export { loadTextures } from '../textures.js'
 export { QUALITY } from '../quality.js'
 export { createGrounds } from '../height.js'
+export { createSnowSurface } from './snow.js'
 export { createGroundDepth } from './depth.js'
 export { bakeContacts } from './contacts.js'
 export { createDeformation } from '../reactive/field.js'
@@ -37,6 +39,7 @@ function convert(object) {
     prepareGeometry(object.geometry)
     object.material = Array.isArray(object.material)
       ? object.material.map(m => nodeMaterial(m)) : nodeMaterial(object.material)
+    if (object.isInstancedMesh && object.parent?.name === 'grounds-crystals') syncMatrices(object.material)
   }
   if (object.name === 'grounds-blades') object[prepareBlade] = convert
 }
@@ -114,22 +117,7 @@ export function createStoneField(options) {
 }
 
 export function createLitter(options) {
-  const result = ground(withHost(litter, options))
-  // Both LODs and the roots share one material. The deposition factory
-  // owns its wet tint and roughness, in addition to the substrate uniforms.
-  let pieces
-  result.group.traverse(object => {
-    if (!pieces && object.isMesh && object.geometry.hasAttribute('blade')) pieces = object.material
-  })
-  if (pieces) {
-    const wet = result.setWetness, source = sourceOf(pieces)
-    result.setWetness = value => {
-      wet(value)
-      pieces.color.copy(source.color)
-      pieces.roughness = source.roughness
-    }
-  }
-  return result
+  return ground(withHost(litter, options))
 }
 
 export function createSurfaceMaterial(options) {

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed the cover lookup to read half floats.
 import { hash4 } from '../src/hash.js'
 import { smooth, swellNoise } from '../src/surfaces/base.js'
 import { readField } from '../src/material.js'

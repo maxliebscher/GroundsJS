@@ -1,13 +1,13 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to cover litter LOD grain coordinates, WebGLRenderer hooks and shoot highlights.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DirectionalLight, Matrix4, Vector3, getConsoleFunction, setConsoleFunction } from 'three'
 import * as gl from 'groundsjs'
 import * as nodes from 'groundsjs/nodes'
 import { build, maps } from './build.mjs'
+import { sourceOf } from '../../src/nodes/material.js'
 
 test('ivy transmission uses the same directional key as classic lighting', () => {
   const ground = nodes.createLitter({ bedType: 'ivy', layers: ['slabs'], size: [2,2], density: 60 })
@@ -132,6 +132,78 @@ test('all litter beds retain settled positions, both LODs, root support and wet 
       }
     } finally { a.dispose(); b.dispose() }
   }
+})
+
+test('the forest vertex table is fetched once per corner and retained by clones', () => {
+  const g=nodes.createLitter({ bedType:'forest', layers:['forestFloor'], seed:815, size:[6,.38],
+    density:64, deposit:()=>1, quality:'high' })
+  const tiles=g.group.children.filter(t=>t.isLOD)
+  const mesh=tiles[0].children[0]
+  const clone=mesh.material.clone()
+  try {
+    assert.ok(tiles.length <= 5)
+    assert.ok(Object.keys(mesh.geometry.attributes).length + 3 <= 8)
+    for (const backend of ['webgl','webgpu']) {
+      const {vertex,fragment}=build(mesh,backend,null,false,null,{float32Filterable:false})
+      assert.equal(vertex.match(/texelFetch\(|textureLoad\(/g)?.length,3)
+      assert.match(vertex,/vertex_index|gl_VertexID/)
+      assert.match(vertex,/litterForm/)
+      assert.match(fragment,/ground_vLitterColour/)
+      assert.match(fragment,/ground_vTissue/)
+      const ground=build(g.mesh,backend).fragment
+      assert.match(ground,/textureSampleGrad|textureGrad/)
+    }
+    const src = { vertexShader:'', fragmentShader:'', uniforms:{} }
+    sourceOf(clone).onBeforeCompile(src)
+    const form=src.uniforms.litterForms.value
+    let disposed=0
+    form.addEventListener('dispose',()=>disposed++)
+    g.dispose()
+    assert.equal(disposed,0)
+    clone.dispose()
+    assert.equal(disposed,1)
+  } finally { clone.dispose(); g.dispose() }
+})
+
+test('the forest mix uses the same fitted solids, tissue and distance bands on both renderers', () => {
+  const opts = { layers:['forestFloor'], size:[1.2,1.2], litter:{ density:56, deposit:()=>1, seed:528 } }
+  const a=gl.createSurfaces(opts), b=nodes.createSurfaces(opts)
+  const eye={ position:new Vector3(0,.35,0) }
+  const solids=g=>g.group.children.filter(t=>t.isLOD)
+  try {
+    const plain=solids(a), converted=solids(b)
+    assert.ok(plain.length>0)
+    const first = converted[0].children[0]
+    for (const backend of ['webgl','webgpu']) {
+      const {vertex,fragment} = build(first,backend,null,true)
+      assert.match(vertex,/litterState/)
+      assert.match(vertex,/ground_vBand/)
+      assert.match(fragment,/ground_vTissue/)
+      assert.match(fragment,/indirectDiffuse .+0\.22, 0\.15, 0\.058/)
+      assert.ok(fragment.match(/discard/g)?.length>=2)
+      const distant=converted[0].children[2]
+      assert.ok(distant.material.transparent && distant.material.forceSinglePass && distant.material.depthWrite)
+      const fade=build(distant,backend).fragment
+      assert.match(fade,/DiffuseColor\.[wa].*1\.0 - ground_vBand\.x/)
+      const floor=build(b.mesh,backend).fragment
+      assert.match(floor,/textureGrad|textureSampleGrad/)
+    }
+    for (const [d,wet] of [[.5,0],[1,.54],[2,1],[3,.24],[5.3,.8],[10,0],[.5,1]]) {
+      eye.position.y=d
+      a.setWetness(wet); b.setWetness(wet)
+      a.update(eye); b.update(eye)
+      for (let i=0;i<plain.length;i++) for (let j=0;j<3;j++) {
+        const u=plain[i].children[j],v=converted[i].children[j]
+        assert.equal(u.visible,v.visible)
+        assert.equal(u.count,v.count)
+        assert.deepEqual(u.instanceMatrix.array,v.instanceMatrix.array)
+        assert.deepEqual(u.instanceColor.array,v.instanceColor.array)
+        assert.deepEqual(u.geometry.attributes.litterState.array,v.geometry.attributes.litterState.array)
+        assert.equal(u.material.roughness,v.material.roughness)
+        assert.ok(u.material.color.equals(v.material.color))
+      }
+    }
+  } finally { a.dispose(); b.dispose() }
 })
 
 test('all growth modes retain substrate textures and moss geometry', () => {

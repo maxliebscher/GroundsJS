@@ -131,7 +131,7 @@ export function reg(base, driven = false) {
       s.slope=bakedSlope+(gravel.rg-.5)*nearGrain*.63;
       // Switch to the exposed section where the bank is too steep
       // to retain loose pavement. Project rock in the bank face.
-      vec3 plane=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+      vec3 plane=gFace(dFdx(gWp),dFdy(gWp));
       float wall=1.-smoothstep(.66,.95,plane.y);
       vec3 marl=mix(gTex(gWp.xy*1.17,1.17),gTex(gWp.zy*1.17,1.17),
         smoothstep(.22,.74,plane.x));

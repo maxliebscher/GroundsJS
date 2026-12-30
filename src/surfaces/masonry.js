@@ -1,10 +1,9 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to share the aggregate sampler and corner settlement with field concrete.
 import { flagDebris } from './flag-debris.js'
 import { flagSites } from './flag-sites.js'
-import { seamMoss, concreteFinish, polishedFinish, washedFinish, cornerFault, slabLevel } from './cast.js'
+import { castGLSL, seamMoss, concreteFinish, polishedFinish, washedFinish, cornerFault, slabLevel } from './cast.js'
 import { courseCoverage, keyWeather, firedEnds } from './firing.js'
 import { baked, cell, joint, pick, pigment } from './bake.js'
 import { hash4 } from '../hash.js'
@@ -78,6 +77,7 @@ function flags(wild) {
       float mossDistance=joint*mix(.32,1.34,smoothstep(.35,.68,variation.b+.31*(grain.r-.5)));
       float proud=face*.65;
       ${seamMoss}
+      s.lit=jointLight((1.-face)*(1.-mat),s.lit);
     }`
   }
   return baked('wildCobbles', 'Wild cobbles', depth, stone, {
@@ -86,6 +86,7 @@ function flags(wild) {
       s.colour*=.96+.34*(stain.r-.5);
       s.colour=mix(s.colour,vec3(.255,.207,.142)*(.44+grit.r),jointMask*.8);
       s.ao=mix(1.,.74,jointMask);
+      s.lit=jointLight(jointMask,s.lit);
       s.slope*=.78;
     `,
     pitch: 0.004,
@@ -170,7 +171,7 @@ function course(name, title, w, d, depth, base, { lock = false, road = false, ag
       // even across a 12 m sheet by measuring them in the course frame.
       finish:
         road || aggregate
-          ? ''
+          ? 's.lit=jointLight(smoothstep(.15,.73,bakedPixel.a),s.lit);'
           : `
         vec2 pitch=vec2(${w},${d});
         ${lock ? `
@@ -206,7 +207,7 @@ function course(name, title, w, d, depth, base, { lock = false, road = false, ag
         s.colour=mix(vec3(.094,.087,.078)*(.65+.7*grit.b),s.colour,face);
         s.slope=(grit.rb-.5)*.24+side*2.7*(1.-smoothstep(.004,.023,gFp));
         s.ao=.48+.52*face;
-        s.lit=.76+.24*face;
+        s.lit=jointLight(1.-face,.76+.24*face);
         ${lock ? keyWeather : firedEnds+'\n        if(turn) s.slope=s.slope.yx;'}
         ${lock ? `
         float mossDistance=distanceToJoint*mix(.57,3.8,smoothstep(.34,.66,stain.r+.19*(fleck.b-.5)));
@@ -261,6 +262,7 @@ function course(name, title, w, d, depth, base, { lock = false, road = false, ag
       float proud=exposed*(.49+.94*chip.a);
       ${seamMoss}
       float toe=mat*basin;
+      s.lit=jointLight((1.-face)*(1.-mat),s.lit);
       s.depth+=.0018*toe;
       s.ao*=1.-.26*toe;
       s.slope+=.69*toe*(chip.gb-.5);
@@ -270,47 +272,47 @@ function course(name, title, w, d, depth, base, { lock = false, road = false, ag
 }
 // A squared-distance margin has straight bisectors, even well inside the
 // cell. Clip a second pair of asymmetric planes to break up parallel edges.
-function marble(x, z) {
-  const c = cell(x + 0.26 * z, z, 0.115, 0.96)
+const marbleCell = {}
+const marbleChips = [0x5d5653, 0x897d72, 0xc3b9ab, 0xaca498, 0x847b76, 0xb6aea7]
+const marbleFines = [0x685954, 0xc3b9ab, 0x897d72]
+function marble(x, z, footprint, out = {}) {
+  const c = cell(x + 0.26 * z, z, 0.115, 0.96, marbleCell)
   const [a, b, h, t] = c.h
   const cut = Math.max(Math.abs(c.u + 0.63 * c.v) - 0.28 - 0.46 * h, Math.abs(c.v - 0.36 * c.u) - 0.27 - 0.44 * a)
   const margin = Math.min((c.margin - 0.054 - 0.105 * h) * 0.55, -cut)
   const flake = margin > 0
   if (margin < -0.093) {
-    const small = cell(x - 0.3 * z, z, 0.029)
+    const small = cell(x - 0.3 * z, z, 0.029, .86, marbleCell)
     const inset = Math.min(small.margin-.17, .54-Math.abs(small.u-.51*small.v))
     const gain = .78+.45*small.h[1]
     if (small.h[0]>.46 && inset>-.08) {
-      return {rgb: pick([0x685954,0xc3b9ab,0x897d72],small.h[2]),
-        gain,depth:0,coverage:smooth(-.08,.12,inset)}
+      out.coverage = smooth(-.08, .12, inset)
+      return pigment(pick(marbleFines, small.h[2]), gain, 0, out)
     }
-    const fleck=cell(z+.51*x,x,.011)
-    return {rgb: fleck.h[1]>.61 ? 0x67605a : 0xbeb3a4,gain,depth:-.00004,
-      coverage:fleck.h[0]>.52 ? smooth(.11,.38,fleck.margin) : 0}
+    const fleck = cell(z + .51 * x, x, .011, .86, marbleCell)
+    out.coverage = fleck.h[0] > .52 ? smooth(.11, .38, fleck.margin) : 0
+    return pigment(fleck.h[1] > .61 ? 0x67605a : 0xbeb3a4, gain, -.00004, out)
   }
   const vein = Math.abs(c.u * (0.62 + a) + c.v * (b - 0.5) + 0.088 * noise(55 * x, 55 * z, 187))
-  const rgb = pick([0x5d5653, 0x897d72, 0xc3b9ab, 0xaca498, 0x847b76, 0xb6aea7], t)
-  return {
-    rgb,
-    gain: (0.73 + 0.33 * noise(x * 31, z * 31, 146)) * (1 + 0.43 * (1 - smooth(0.006, 0.036, vein))),
-    depth: flake ? 0 : -0.00004,
-    coverage: 0.5 + margin * 4.8,
-  }
+  const gain = (0.73 + 0.33 * noise(x * 31, z * 31, 146)) * (1 + 0.43 * (1 - smooth(0.006, 0.036, vein)))
+  out.coverage = 0.5 + margin * 4.8
+  return pigment(pick(marbleChips, t), gain, flake ? 0 : -0.00004, out)
 }
 function terrazzo(large) {
+  const chip = {}, palette = [0x847b70, 0xb8ab94, 0x6e6257, 0xbcae9c, 0xaea492]
   const surface = baked(
     large ? 'largeTerrazzo' : 'terrazzo',
     large ? 'Large chip terrazzo' : 'Fine terrazzo',
     0.0005,
     large
       ? marble
-      : (x, z) => {
-          const c = cell(1.24 * x + 0.31 * z, z, 0.006, 0.99)
+      : (x, z, footprint, out) => {
+          const c = cell(1.24 * x + 0.31 * z, z, 0.006, 0.99, chip)
           const flake = c.edge > 0.0006 && c.r < 0.3 + 0.49 * c.h[2]
           return pigment(
-            flake ? pick([0x847b70, 0xb8ab94, 0x6e6257, 0xbcae9c, 0xaea492], c.h[3]) : 0xbdb2a4,
+            flake ? pick(palette, c.h[3]) : 0xbdb2a4,
             0.81 + 0.35 * noise(x * 258, z * 258, 142),
-            flake ? 0 : -0.00009,
+            flake ? 0 : -0.00009, out,
           )
         },
     {
@@ -341,6 +343,7 @@ function terrazzo(large) {
         : polishedFinish,
     },
   )
+  if (!large) surface.chunks.push(castGLSL)
   if (large) {
     surface.bakeLimit = 1536
     surface.coverage = true
@@ -413,9 +416,13 @@ function fractured(road) {
         vec2 dist=abs(bakedPixel.rg-vec2(128./255.))*.08226;
         float crack=max(1.-smoothstep(.001,.0035+gFp,dist.r),bakedPixel.b*(1.-smoothstep(.0007,.002+gFp,dist.g)))*step(0.,cut);
         s.colour=mix(vec3(.069,.065,.063),vec3(.148,.141,.129),step(0.,cut))*(.84+.32*grit.b);
+#ifdef SUN_JOINTS
+        s.colour*=1.-(.79-.14*gSunMatch)*crack;
+#else
         s.colour*=1.-.79*crack;
+#endif
         s.depth=-.007*crack;
-        s.lit=1.;s.ao=1.-.39*crack;
+        s.lit=jointLight(crack,1.);s.ao=1.-.39*crack;
         s.slope=(grit.gb-.5)*.24;
         float seal=1.-smoothstep(.004,.007+gFp,abs(cut));
         s.colour=mix(s.colour,vec3(.023,.021,.019),seal);
@@ -433,6 +440,7 @@ function fractured(road) {
         : `
         float bloom=smoothstep(.43,.75,stain.r*.56+grit.r*.44);
         ${concreteFinish}
+        s.lit=jointLight(max(max(cut,bakedPixel.a),max(saw,socket)),s.lit);
         s.colour*=mix(vec3(1.),vec3(.51,.52,.43),bloom);
       `,
     },

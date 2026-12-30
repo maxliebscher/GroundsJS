@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to share the concrete mix and corner settlement between road types.
 import { smooth } from './base.js'
 
 // The same diagonal marks the fracture in the finish and the corner
@@ -131,48 +130,78 @@ export const concreteFinish = `
   s.rough=mix(s.rough,.86,spall);
 `
 
-// Resolve the outlines lost when the chip is smaller than a bake texel.
-export const polishedFinish = `
-  vec4 gritChip=textureGrad(gMineral,p*2.4,gDx*2.4,gDy*2.4);
-  float dark=1.-smoothstep(.29,.385,gritChip.r);
-  float light=smoothstep(.61,.71,gritChip.r);
-  s.colour=mix(s.colour,vec3(.092,.077,.063),.72*dark);
-  s.colour=mix(s.colour,vec3(.72,.67,.59),.64*light);
-  // Sparse basalt chips in a finer matrix. Clip with three pairs of
-  // planes in a rotated frame, keeping neighbouring chips disjoint.
-  vec2 lattice=p/.036;
-  vec4 seed=hash4(ivec2(floor(lattice)),916u);
-  float size=.024+.192*pow(seed.z,5.);
-  vec2 local=fract(lattice)-.5-(.91-2.55*size)*(seed.xy-.5);
+export const castGLSL = `
+// A broken stone clipped by four pairs of planes. The centre has enough
+// clearance to turn the flake inside its cell without cutting it at a seam.
+float castChip(vec2 p,float pitch,float load,uint salt,out vec4 seed,out float arris){
+  vec2 lattice=p/pitch;
+  lattice.y+=.21*sin(.87*lattice.x+.31*lattice.y);
+  lattice.x+=hash4(ivec2(int(floor(lattice.y)),0),salt).w;
+  seed=hash4(ivec2(floor(lattice)),salt);
+  float size=(.079+.217*seed.z*seed.z)*load*mix(.32,1.,smoothstep(.096,.23,seed.w));
+  vec2 local=fract(lattice)-.5-(.91-2.95*size)*(seed.xy-.5);
   vec2 axis=vec2(cos(seed.w*6.28),sin(seed.w*6.28));
   vec2 grain=mat2(axis,vec2(-axis.y,axis.x))*local;
   grain.y*=.87+.34*seed.y;
   grain.x+=.38*grain.y*(seed.x-.5);
   float d=max(max(abs(grain.x),abs(grain.y)*1.32),abs(grain.x+.84*grain.y)*.86)-size;
   d=max(d,dot(grain,vec2(-.83,.77))-size*(.52+.58*seed.y));
-  float aa=max(.009,.5*gFp/.036);
-  float chip=(1.-smoothstep(-aa,aa,d+.058*(gritChip.b-.5)))*(1.-smoothstep(.006,.026,gFp));
+  float aa=max(.009,.5*gFp/pitch);
+  float visible=1.-smoothstep(.17,.61,gFp/pitch);
+  arris=(1.-smoothstep(.007,.038+aa,abs(d)))*visible;
+  return (1.-smoothstep(-aa,aa,d))*visible;
+}
+`
+
+// Resolve lost chips below the baked texel size.
+export const polishedFinish = `
+  // Pale screenings remain in the paste under several cuts of marble.
+  vec4 bits=textureGrad(gMineral,p*2.4,gDx*2.4,gDy*2.4);
   vec4 flour=textureGrad(gMineral,p*8.6,gDx*8.6,gDy*8.6);
-  // Crushed screenings beneath the coarse basalt. The two cuts leave
-  // a narrow broken facet, with the fine grain visible through the gaps.
-  vec2 sieve=mat2(.8,.6,-.6,.8)*p/.0072+.93*(grit.gb-.5);
-  vec4 batch=hash4(ivec2(floor(sieve)),943u);
-  vec2 shard=fract(sieve)-.5-.56*(batch.xy-.5);
-  shard.x+=.68*(batch.a-.5)*shard.y;
-  float chipSize=.025+.15*batch.b;
-  float faceDistance=max(abs(shard.x)+.39*abs(shard.y),abs(shard.y-.38*shard.x))-chipSize;
-  float filterWidth=clamp(.51*gFp/.0072,.026,.55);
-  float exposed=(1.-smoothstep(-filterWidth,filterWidth,faceDistance))*(1.-smoothstep(.003,.012,gFp));
-  vec3 matrixColour=mix(s.colour,vec3(.49,.411,.343),.68);
-  vec3 screening=mix(vec3(.045,.037,.029),vec3(.79,.75,.66),smoothstep(.2,.82,batch.a));
-  matrixColour=mix(matrixColour,screening,exposed);
-  matrixColour*=.39+1.22*gritChip.r;
-  vec3 basalt=mix(vec3(.051,.049,.043),vec3(.174,.182,.194),seed.x);
-  s.colour=mix(matrixColour,basalt*(.5+gritChip.b),chip)*(.15+1.70*flour.r);
-  s.ao=mix(.96,1.,chip);
-  s.slope+=.16*(flour.gb-.5);
-  s.slope*=.24;
-  s.rough=.31+.135*gritChip.a+.09*exposed-.13*chip;
+  float small=1.-smoothstep(.002,.012,gFp);
+  float powder=1.-smoothstep(.00054,.0034,gFp);
+  vec3 cement=mix(s.colour,vec3(.397,.317,.234),.59);
+  cement=mix(cement,vec3(.08,.069,.055),.73*small*(1.-smoothstep(.23,.38,bits.r)));
+  cement=mix(cement,vec3(.71,.64,.56),.68*small*smoothstep(.57,.74,bits.r));
+  // Clip two stone sizes in different directions. An older batch
+  // has a higher proportion of iron-rich stone than the next one.
+  float divider=abs(fract((p.y+.053)/1.73+.5)-.5)*1.73;
+  vec4 pour=hash4(ivec2(0,int(floor((p.y+.053)/1.73))),913u);
+  float rust=.11+.23*pour.b+.14*(stain.r-.5);
+  vec4 grain,seed;
+  float arris,edge;
+  vec2 q=mat2(.8,.6,-.6,.8)*p;
+  float chip=castChip(q+.0023*(grit.gb-.5),.024,1.04,916u,seed,arris);
+  float gritFace=castChip(mat2(.38,.93,-.93,.38)*q+.0011*(bits.gb-.5),.0072,.97,943u,grain,edge);
+  vec3 fine=mix(vec3(.033,.039,.037),vec3(.81,.758,.666),smoothstep(.24,.76,grain.w));
+  cement=mix(cement,fine,gritFace);
+  float dark=smoothstep(.06,.68,seed.x);
+  vec3 flake=mix(vec3(.036,.054,.047),vec3(.18,.196,.181),dark);
+  if(seed.y<rust)flake=mix(vec3(.189,.078,.043),vec3(.382,.199,.092),seed.x);
+  if(seed.y>.59)flake=mix(vec3(.607,.53,.398),vec3(.84,.80,.72),seed.x);
+  vec2 uv=fract(q/.024)-.5;
+  float vein=abs(uv.x+.58*uv.y-.18*(grit.g-.5)+.19*(seed.x-.5));
+  flake*=.86+.25*bits.b+.26*(1.-smoothstep(.01,.058,vein))*powder;
+  // Carry the mean cut and a coarse, filtered sample into the distance
+  // as the individual analytic chips fall below the filter width.
+  vec4 fragments=textureGrad(gMineral,p*.397+.027*stain.bg,gDx*.397,gDy*.397);
+  vec3 average=vec3(.309,.271,.233)*(.88+.21*pour.x+.39*(stain.r-.5));
+  average*=.46+1.07*fragments.r;
+  // A thin brass divider is rubbed bright along the walk.
+  float polish=clamp(.19+.76*gWear+.74*(stain.b-.5),0.,1.);
+  float metal=gSeam(divider,.00165);
+  float edgeDust=gSeam(divider,.0031)*(1.-metal);
+  vec3 stone=mix(cement,flake,chip)*(.94+.13*pour.x);
+  stone*=1.+.49*(flour.r-.5)*powder-.21*arris-.12*edge;
+  stone=mix(stone,average,smoothstep(.0041,.017,gFp));
+  stone*=1.-edgeDust*(.57-.29*polish);
+  s.colour=mix(stone,mix(vec3(.146,.093,.041),vec3(.61,.402,.163),polish),metal);
+  s.metal=.84*metal;
+  s.ao=.99-.12*edgeDust;
+  s.lit=1.;
+  s.slope=.013*bakedSlope+(.068-.033*chip)*(bits.gb-.5)+.034*(flour.gb-.5);
+  s.rough=.52-.19*polish-(.04+.067*seed.w)*chip+.082*arris+.078*edgeDust;
+  s.pores=.49-.36*chip-.11*metal;
 `
 
 // A damp seam colonises the recesses first. The highest clasts stay bare.
@@ -180,7 +209,13 @@ export const seamMoss = `
   vec3 tuft=gTex(p*3.1,3.1);
   vec3 colony=gTex(p*.19,.19);
   vec4 leaf=textureGrad(gMineral,p*5.7,gDx*5.7,gDy*5.7);
+  // Local dampness determines established moss. Transient water only
+  // changes the surface finish in the shared wet stage.
+#ifdef LIVING_WET
+  float moisture=gI.g;
+#else
   float moisture=clamp(gI.g+gWet,0.,1.);
+#endif
   float fringe=1.-smoothstep(.004,.064,mossDistance+.042*(tuft.b-.5));
   float cover=smoothstep(.43,.64,.41*colony.r+.29*tuft.g+.36*fringe+.49*moisture-.24*proud);
   float cushion=cover*smoothstep(.24,.56,leaf.r+.44*tuft.r-.19);

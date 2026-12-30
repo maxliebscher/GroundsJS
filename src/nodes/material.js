@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for sprig displacement, litter hooks, instancing defines and GL loops.
 import { BufferAttribute, InstancedInterleavedBuffer, MeshStandardNodeMaterial, WebGPUCoordinateSystem } from 'three/webgpu'
 import * as T from 'three/tsl'
 import { ownMaterial, ownerOf } from '../ownership.js'
@@ -73,8 +72,10 @@ function collect(source) {
   return { uniforms: shader.uniforms, v, f }
 }
 
-function parse({ uniforms, v, f }, instanced, sun) {
-  const defines = { NUM_DIR_LIGHTS: sun ? 1 : 0 }
+function parse({ uniforms, v, f }, instanced, sun, single) {
+  // The recipe distinguishes no sun, a single sun and a mixed direct
+  // light set. Preserve the first directional light for transmission.
+  const defines = { NUM_DIR_LIGHTS: !sun ? 0 : single ? 1 : 2 }
   // WebGLProgram defines USE_INSTANCING only in the vertex prefix. The
   // weather fragment still applies its grain and rib highlights to shoots.
   const vs = readRecipe(v, instanced ? { ...defines, USE_INSTANCING: 1 } : defines)
@@ -156,15 +157,15 @@ class GroundMaterial extends MeshStandardNodeMaterial {
     const { statements, recipes } = ownerOf(this)
     const instanced = !!builder.object.isInstancedMesh
     let sun
-    if (statements.f.includes('directionalLights[') && builder.lightsNode) {
-      for (const light of builder.lightsNode.getLights()) if (preferSun(light, sun)) sun = light
-    }
-    const key = Number(instanced) + (sun ? 2 : 0)
-    if (!recipes.has(key)) recipes.set(key, parse(statements, instanced, sun))
+    const lights = (statements.f.includes('NUM_DIR_LIGHTS') || statements.f.includes('directionalLights[')) && builder.lightsNode?.getLights()
+    if (lights) for (const light of lights) if (preferSun(light, sun)) sun = light
+    const single = sun && lights.every(light => light === sun || light.isAmbientLight || light.isHemisphereLight || light.isLightProbe)
+    const key = Number(instanced) + (single ? 4 : sun ? 2 : 0)
+    if (!recipes.has(key)) recipes.set(key, parse(statements, instanced, sun, single))
     const recipe = recipes.get(key)
     // Keep the ground and its details in the same camera-relative frame.
     builder.context.modelViewMatrix ??= T.highpModelViewMatrix
-    frames.set(builder, { ...recipe, sun, varyings: connections(recipe.vs, recipe.localGround) })
+    frames.set(builder, { ...recipe, sun, single, varyings: connections(recipe.vs, recipe.localGround) })
     super.setup(builder)
   }
 
@@ -179,6 +180,8 @@ class GroundMaterial extends MeshStandardNodeMaterial {
     program.run()
     if (Object.hasOwn(program.scope, 'objectNormal')) T.normalLocal.assign(program.scope.objectNormal)
     if (Object.hasOwn(program.scope, 'transformed')) T.positionLocal.assign(program.scope.transformed)
+    // Three applies the full inverse transpose to instanced normals here.
+    // The correction for WebGL's orthogonal-column shortcut must stay out.
     const p = super.setupPosition(builder)
     if (program.scope.mvPosition) p.assign(program.scope.mvPosition.xyz)
     return p
@@ -200,6 +203,7 @@ class GroundMaterial extends MeshStandardNodeMaterial {
     if (builder.object.instanceColor) colour = colour.mul(T.instanceColor)
     const program = stage(fs, uniforms, {
       ...varyings,
+      directionalLights: frame.single ? { element: () => ({ direction: T.lightTargetDirection(frame.sun) }) } : null,
       diffuseColor: T.diffuseColor, normal: this.normalNode, vNormal: T.normalViewGeometry,
       gl_FrontFacing: T.frontFacing,
       vViewPosition: T.positionView.negate(), vColor: colour,

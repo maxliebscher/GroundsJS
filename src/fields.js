@@ -1,3 +1,6 @@
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 // Keep the published Float32 image as the CPU field. Only a shader binding
 // sees the filterable byte or half-float copy. Track distances stay float32.
 import { DataTexture, DataUtils, FloatType, HalfFloatType, LinearFilter, RGBAFormat } from 'three'
@@ -33,7 +36,13 @@ export class FieldTexture extends DataTexture {
 
   clone() {
     const { data, width, height } = this.image
-    return new FieldTexture(data, width, height, fieldUpload(this).type).copy(this)
+    const upload = fieldUpload(this)
+    const clone = new FieldTexture(data.slice(), width, height, upload.type)
+    // Texture.copy normally shares the source. Keep each field's own
+    // writable samples and upload storage while copying sampler state.
+    clone.copy({ ...this, source: clone.source })
+    if (clone[packed]) clone[packed].copy({ ...upload, source: clone[packed].source })
+    return clone
   }
 
   dispose() {
@@ -44,7 +53,8 @@ export class FieldTexture extends DataTexture {
 
 // A cover or a deposit can be replaced after the program was built.
 export function shaderField(ref) {
-  return ref?.value?.[packed] ? { get value() { return fieldUpload(ref.value) } } : ref
+  if (!ref || (ref.value != null && !ref.value[packed])) return ref
+  return { get value() { return fieldUpload(ref.value) } }
 }
 
 export function shaderFields(uniforms) {

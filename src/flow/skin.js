@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed flow lighting and projection to follow the scene and the group.
 import { LIGHTS } from '../lighting.js'
 const common = /* glsl */ `
 uniform sampler2D field,offsets;
@@ -185,7 +184,7 @@ void main(){
  vec3 L=groundSun,V=groundEye(world);
  vec3 sceneSky=groundFill(world,N);
  vec3 highlights=sceneActive?sunlight:vec3(1.);
- float spec=max(0.,dot(N,normalize(L+V)));
+ float spec=max(0.,dot(N,groundHalf(L+V)));
  float steep=smoothstep(.25,.68,length(slope));
  float visibility=getShadowMask();
  vec3 sun=visibility*sunlight*max(0.,dot(N,L));

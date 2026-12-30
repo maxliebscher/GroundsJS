@@ -7,3 +7,8 @@ export const QUALITY = {
   medium: { relief: 0, blades: 18, density: 1500, stones: true },
   low: { relief: 0, blades: 9, density: 800, stones: false }
 }
+
+export function qualitySettings(name) {
+  if (typeof name !== 'string' || !Object.hasOwn(QUALITY, name)) throw new RangeError(`Unknown quality "${String(name)}"`)
+  return QUALITY[name]
+}

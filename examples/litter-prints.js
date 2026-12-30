@@ -19,7 +19,8 @@ export function leafPrints(group,[width,depth]){
     const p=mesh.geometry.attributes.position
     for(let i=0;i<mesh.count;i++){
       mesh.getMatrixAt(i,matrix)
-      const m=matrix.elements,x=m[12]+tile.position.x,z=m[14]+tile.position.z
+      // LOD positions and mesh offsets cancel in bed coordinates.
+      const m=matrix.elements,x=m[12],z=m[14]
       const gust=Math.sin(x*11+z*28)
       if(gust<.34||Math.hypot(m[0],m[2])<.055) continue
       ctx.setTransform(scale*m[0],scale*m[2],scale*m[8],scale*m[10],

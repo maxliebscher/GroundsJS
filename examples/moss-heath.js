@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed the growth threshold to use decoded deposit values.
 import * as T from 'three'
 import { hash4 } from '../src/hash.js'
 import { readField } from '../src/material.js'

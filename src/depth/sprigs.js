@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed mask tests and clipping to follow the local patch.
 import {
   DoubleSide, Float32BufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, Vector3,
   MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking,

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to type optional precompilation of visible relief.
 import type { BufferGeometry, Camera, Mesh, MeshStandardMaterial, Object3D, Scene } from 'three'
 import type { MeshStandardNodeMaterial, NodeMaterial, WebGPURenderer } from 'three/webgpu'
 import type * as GL from '../index.js'
@@ -9,10 +8,12 @@ import type * as FlowAPI from '../flow/index.js'
 import type { CarriagewayPathPlan, PathBuildResult, LayRoadOptions as BaseLayRoadOptions } from '../paths/index.js'
 
 export type * from '../index.js'
+export { createSnowSurface } from './snow.js'
+export type SnowSurface<M extends MeshStandardNodeMaterial = MeshStandardNodeMaterial> = GL.SnowSurface<M, WebGPURenderer>
 export type * from '../flow/index.js'
 export { createFlow } from '../flow/index.js'
 export function createFlowView(flow: FlowAPI.Flow, renderer: WebGPURenderer, options?: number | FlowAPI.FlowViewOptions): ReturnType<typeof FlowAPI.createFlowView>
-export { getSurface, registerSurface, surfaceNames, loadTextures, readField, QUALITY } from '../index.js'
+export { getSurface, registerSurface, surfaceNames, reliefGLSL, loadTextures, readField, QUALITY } from '../index.js'
 export { createGrounds, ellipse, polygon, corridor, union, maskOf, transition, splash, createWays } from '../index.js'
 export { pavingKinds, buildPath, pathKinds, roadOnBridge, createDrainCut, drainAlongRoad } from '../index.js'
 export { createDeformation, groundPresets, campGround, growthModes } from '../index.js'

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed paving detail and distance checks to follow the paving group.
 // Setts, slabs and kerbs laid stone by stone along a line, instanced in chunks with two levels of detail. Metres, y up.
 import { checkScale, groundFrame } from './lighting.js'
 import { ownMaterial } from './ownership.js'

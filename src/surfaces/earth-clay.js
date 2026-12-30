@@ -13,14 +13,19 @@ export function stripping(x, z) {
   return smooth(.02, .87, Math.max(.92 - d, lobe) + .39 * Math.sin(1.7 * z + x) + .18 * Math.sin(8 * x - 5 * z))
 }
 
+const fracture = {}
 export function fissure(x, z) {
   const c = cell(x + .012 * Math.sin(13 * z + 4 * x) + .003 * Math.sin(77 * z),
-    z + .02 * Math.sin(9 * x + 2 * z) + .004 * Math.sin(55 * x), .49, .98)
+    z + .02 * Math.sin(9 * x + 2 * z) + .004 * Math.sin(55 * x), .49, .98, fracture)
   const w = .004 + .006 * (c.h[2] + c.runner[2])
   return (1 - stripping(x, z)) * (1 - smooth(.28 * w, w, c.edge))
 }
 
-export const shrinkage = `
+// The standalone examples use cracks without the seam atlas or lighting helpers.
+export const shrinkage = cracks(false)
+export const plateCracks = cracks(true)
+function cracks(plates) {
+  return `
     vec2 q=(p+vec2(.012*sin(13.*p.y+4.*p.x)+.003*sin(77.*p.y),
                    .02*sin(9.*p.x+2.*p.y)+.004*sin(55.*p.x)))/.49;
     vec3 first=vec3(4.), second=first;
@@ -78,7 +83,7 @@ export const shrinkage = `
         hair+=.69*vein*(1.-hair)*(1.-smoothstep(.001,.005,gFp));
         s.slope+=vein*flaw;
       }
-      s.lit*=1.-.61*hair;
+      ${plates ? 'oldShade*=1.-.61*hair; clayOpening=max(clayOpening,hair);' : 's.lit*=1.-.61*hair;'}
       s.ao*=1.-.83*hair;
       s.colour*=1.-.51*hair;
     }
@@ -101,6 +106,7 @@ export const shrinkage = `
     s.colour=mix(s.colour,vec3(.39,.246,.151)*(.5+crumbs.b),clayDust);
     cut*=1.-.53*clayDust;
     s.ao*=1.-.84*cut;
-    s.lit*=1.-.72*cut;
+    ${plates ? 's.lit*=jointLight(max(clayOpening,cut),oldShade*(1.-.72*cut));' : 's.lit*=1.-.72*cut;'}
     s.colour*=(.73+.43*first.z)*(1.-.49*cut-.13*lip-.17*bank);
 `
+}

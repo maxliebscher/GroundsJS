@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed camera tracking to use ground coordinates.
 import {
   Box2, DataTexture, FloatType, Group, LinearFilter, Mesh, RedFormat, RepeatWrapping, RGIntegerFormat,
   ShaderMaterial, UniformsLib, UniformsUtils, UnsignedIntType, Vector2, Vector3
@@ -12,12 +11,14 @@ import { grainMap } from './grain.js'
 import { reactiveMesh } from './mesh.js'
 import { fragment, vertex } from './shaders.js'
 import { groundLighting } from '../lighting.js'
+import { checkSun } from '../validation.js'
 
 export { createDeformation } from './field.js'
 
 /** One displaced mesh around a group-space focus, including its far ground.
  * Move and advance independently. A render never advances simulation time. */
 export function createReactiveGround(options = {}) {
+  if (options.sun) checkSun(options.sun)
   const field = createField(options, true)
   const { api, near, far, stride, radius, fadeStart, fadeEnd } = field
   const bed = new DataTexture(field.pixels, near.size, near.size, RGIntegerFormat, UnsignedIntType)

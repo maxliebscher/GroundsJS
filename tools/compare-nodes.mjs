@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to gate performance summaries on calibrated, completed batches and pixel scaling.
 // Run on a machine with a real, hardware-accelerated browser.
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -9,8 +8,10 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 import { settings } from '../examples/compare-nodes/cases.js'
+import { litterList, litterPaths } from '../examples/compare-nodes/litter.js'
+import { paths, shotList } from '../examples/compare-nodes/living.js'
 import { benchmarkDefaults, doublePixels, summarize } from '../examples/compare-nodes/benchmark.js'
-import { audit, imageFiles, limits, selectCases } from './nodes-report.mjs'
+import { audit, imageFiles, limits, motionLimits, motionViolations, selectCases } from './nodes-report.mjs'
 import { demoServer } from './serve.mjs'
 
 const { values } = parseArgs({ options: {
@@ -19,6 +20,8 @@ const { values } = parseArgs({ options: {
   only: { type: 'string' },
   'max-mae': { type: 'string' },
   performance: { type: 'boolean', default: false },
+  litter: { type: 'boolean', default: false },
+  living: { type: 'boolean', default: false },
   frames: { type: 'string' },
   batches: { type: 'string' },
   'batch-ms': { type: 'string' },
@@ -35,9 +38,12 @@ for (const [option, choices] of Object.entries({
   if (!choices.includes(values[option])) throw new Error('Expected --' + option + ' ' + choices.join(' | '))
 }
 const backends = values.backend === 'both' ? ['webgpu', 'webgl'] : [values.backend]
-const { view, quality, shadows, performance: timing } = values
+const { view, quality, shadows, performance: timing, litter } = values
+if (litter && (timing || values.living || values.filter || values.only || quality !== 'high'))
+  throw new Error('Use --litter alone for high quality images and paired GPU timings.')
+if (values.living && timing) throw new Error('--living includes its own paired timings. Use it without --performance.')
 if (values.only !== undefined && values.filter !== undefined) throw new Error('Use either --filter or --only')
-const selected = selectCases(values.filter ?? values.only, timing)
+const selected = litter ? [] : selectCases(values.filter ?? values.only, timing)
 const benchmark = { ...benchmarkDefaults }
 if (timing && values['max-mae'] !== undefined) throw new Error('--max-mae is for compare:nodes')
 for (const key of ['frames', 'warmup', 'rounds', 'batches', 'batch-ms']) {
@@ -52,8 +58,8 @@ for (const key of ['frames', 'warmup', 'rounds', 'batches', 'batch-ms']) {
   benchmark[key === 'batch-ms' ? 'batchMs' : key] = n
 }
 const report = {
-  started: new Date().toISOString(), mode: timing ? 'performance' : 'comparison',
-  settings: { ...settings, view, quality, shadows, ...(timing ? {
+  started: new Date().toISOString(), mode: litter ? 'litter' : timing ? 'performance' : 'comparison',
+  settings: { ...settings, view, quality, shadows, ...(litter ? { width: 1920, height: 1080, shadows: false } : {}), ...(timing ? {
     ...benchmark, doublePixels, heavy: { quality: 'high', shadows: true, shadowMapSize: 1024 },
     completion: { webgl: 'readPixels 1x1', webgpu: 'queue.onSubmittedWorkDone' },
   } : {}) },
@@ -61,6 +67,8 @@ const report = {
   backends, cases: selected.map(entry => entry.id), hardware: {}, results: [], failures: [],
 }
 const folder = join('output', timing ? 'nodes-perf' : 'nodes', report.started.replace(/[:.]/g, '-'))
+if (litter) report.litter = { width: 1920, height: 1080, budgetMs: .6, images: [], timings: [] }
+if (values.living) report.living = { width: 1920, height: 1080, budgetMs: .6, motionLimits, images: [], timings: [] }
 const save = () => writeFile(join(folder, 'report.json'), JSON.stringify(report, null, 2) + '\n')
 
 async function openBrowser() {
@@ -145,6 +153,78 @@ async function capture(browser, origin, backend) {
   } finally { await session?.page.close() }
 }
 
+async function livingChecks(browser, origin, backend) {
+  const url = origin + '/examples/compare-nodes/?capture=1&living=1&backend=' + backend
+  const data = litter ? report.litter : report.living
+  const jobs = litter ? litterList() : shotList()
+  const prefix = litter ? '/litter-' : '/living-'
+  for (const timer of backend === backends[0] ? ['classic', 'nodes'] : ['nodes'])
+    for (const view of Object.keys(litter ? litterPaths : paths)) jobs.push({ id: 'time-' + timer, timer, view })
+  await mkdir(join(folder, backend), { recursive: true })
+  let session
+  try {
+    for (const [index, job] of jobs.entries()) {
+      const { id, view, timer } = job
+      // Timing owns its page and textures. Bound pipeline lifetimes for images.
+      if (session && (timer || index % 8 === 0)) { await session.page.close(); session = null }
+      session ??= await newPage(browser, url, backend)
+      let timeout
+      try {
+        const row = await Promise.race([
+          session.page.evaluate(job => window.groundsComparison.living(job), { ...job, litter }),
+          new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Material check timed out')), 300000) }),
+        ])
+        if (session.errors.length) throw new Error(session.errors.join('\n'))
+        if (row.view !== view) throw new Error('Wrong camera')
+        if (timer) {
+          data.timings.push({ backend, timer, ...row })
+          console.log(backend, id, view, 'GPU p95 change in ms', row.delta ?? 'unavailable')
+          if (!row.passed) throw new Error(row.delta == null ? 'Missing GPU timestamps' : 'GPU budget exceeded')
+        } else {
+          const { image, strip, sequence, ...result } = row
+          const file = backend + prefix + id + '-' + view + '.png'
+          if (row.id !== id || !image.startsWith('data:image/png;base64,')) throw new Error('Wrong image')
+          const bytes = Buffer.from(image.split(',')[1], 'base64')
+          if (bytes.readUInt32BE(16) !== 1920 || bytes.readUInt32BE(20) !== 1732) throw new Error('Wrong sheet size')
+          await writeFile(join(folder, file), bytes)
+          const study = result.motion ?? result.sampling
+          if (study) {
+            const sequence = backend + prefix + id + '-' + view + '-motion.png'
+            const bytes = Buffer.from(strip.split(',')[1], 'base64')
+            if (bytes.readUInt32BE(16) !== 1920 || bytes.readUInt32BE(20) !== (result.motion ? 1776 : 1184)) throw new Error('Wrong motion sheet size')
+            await writeFile(join(folder, sequence), bytes)
+            study.file = sequence
+            if (result.motion) console.log(sequence, 'temporal / mean', ...[study.classic, study.nodes].map(
+              row => [row?.temporalRatio, row?.on?.meanRatio]))
+            else console.log(sequence, 'native samples and 4x reference')
+          }
+          if (sequence) {
+            const path = backend + prefix + id + '-' + view + '-sequence.png'
+            const bytes = Buffer.from(sequence.split(',')[1], 'base64')
+            const dimensions = bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20)
+            if (!['2400x1184', '1920x872', '3456x872'].includes(dimensions)) throw new Error('Wrong sequence size')
+            await writeFile(join(folder, path), bytes)
+            result.sequence = path
+          }
+          data.images.push({ backend, file, ...result })
+          const misses = motionViolations(result)
+          if (misses.length) throw new Error(misses.join(', '))
+          const { off, on, classicChange, nodesChange } = result.stats
+          console.log(file, result.sampling ? 'MAE native/4x' : 'MAE left/right', off.mae.toFixed(3), on.mae.toFixed(3))
+          if (![off.mae, on.mae].every(v => v <= report.tolerance.maxMAE)) throw new Error('Material RGB mismatch')
+          if (result.control && (classicChange.max || nodesChange.max)) throw new Error('Expected identical control images')
+        }
+      } catch (error) {
+        report.failures.push({ backend, id, view, reason: error.message })
+        console.error(backend, id, view, error.message)
+        await session.page.close().catch(() => {})
+        session = null
+      } finally { clearTimeout(timeout) }
+      await save()
+    }
+  } finally { await session?.page.close() }
+}
+
 async function profile(browser, origin, backend) {
   const params = new URLSearchParams({ capture: '1', performance: '1', backend, quality, view, shadows: shadows ? '1' : '0' })
   const url = origin + '/examples/compare-nodes/?' + params
@@ -200,7 +280,11 @@ try {
   browser = await openBrowser()
   report.browser = browser.version()
   for (const backend of backends) {
-    try { await (timing ? profile : capture)(browser, 'http://127.0.0.1:' + server.address().port, backend) }
+    const origin = 'http://127.0.0.1:' + server.address().port
+    try {
+      if (values.living || litter) await livingChecks(browser, origin, backend)
+      if (!litter) await (timing ? profile : capture)(browser, origin, backend)
+    }
     catch (error) {
       report.failures.push({ backend, reason: error.message })
       console.error(backend, error.message)
@@ -211,7 +295,8 @@ try {
   if (timing) printTimings()
   await save()
   for (const { backend, id, reason } of report.audit.problems) console.error(backend, id, reason)
-  console.log(report.results.length + '/' + report.audit.expected + ' pairs in ' + folder)
+  const completed = litter ? report.litter.images.length : report.results.length
+  console.log(completed + '/' + report.audit.expected + (litter ? ' sheets in ' : ' pairs in ') + folder)
   if (!report.audit.passed) process.exitCode = 1
 } finally {
   server.close()

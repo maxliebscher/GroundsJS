@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for matted verges, upright meadow clumps and blades arching over a raised edge.
 import {
   BufferAttribute,
   DoubleSide,
@@ -33,13 +32,13 @@ export function createBlades({ at, normal, turf, centre, size, uniforms, range, 
       0, -1, -1, 0, 1, -1, 1, 0, -1,
     ])
   group.name = 'grounds-blades'
-  const position = new BufferAttribute(base, 3),
-    index = new BufferAttribute(new Uint16Array([0, 1, 2, 2, 1, 3, 2, 3, 4, 8, 9, 10, 11, 12, 13, 5, 6, 7]), 1),
+  const index = new Uint16Array([0, 1, 2, 2, 1, 3, 2, 3, 4, 8, 9, 10, 11, 12, 13, 5, 6, 7]),
     uRange = { value: range }
+  const { gNoise, gTime, gPatch } = uniforms
   const material = new MeshStandardMaterial({ side: DoubleSide, roughness: 0.85 })
   material.customProgramCacheKey = () => 'grounds-blades-' + roughGrass + (winter ? '-winter' : '') + (lean ? '-lean' : '') + (meadow ? '-meadow' : '')
   material.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms, { uRange })
+    Object.assign(s.uniforms, { gNoise, gTime, gPatch, uRange })
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
@@ -97,9 +96,7 @@ export function createBlades({ at, normal, turf, centre, size, uniforms, range, 
     nx = Math.ceil(size[0] / FIELD),
     nz = Math.ceil(size[1] / FIELD),
     v = new Vector3()
-  function field(i, j) {
-    const key = j * nx + i
-    if (fields.has(key)) return fields.get(key)
+  function field(i, j, key, height) {
     const n = Math.round(density * FIELD * FIELD),
       root = [],
       vigour = [],
@@ -121,9 +118,12 @@ export function createBlades({ at, normal, turf, centre, size, uniforms, range, 
     let mesh = null
     if (root.length) {
       const g = new InstancedBufferGeometry()
+      // Share immutable CPU arrays. Three ties each GPU buffer to the
+      // attribute, so independently evicted tiles need distinct wrappers.
+      const position = new BufferAttribute(base, 3)
       g.setAttribute('position', position)
       g.setAttribute('normal', position)
-      g.setIndex(index)
+      g.setIndex(new BufferAttribute(index, 1))
       g.setAttribute('root', new InstancedBufferAttribute(new Float32Array(root), 4))
       g.setAttribute('vigour', new InstancedBufferAttribute(new Float32Array(vigour), 1))
       g.setAttribute('form', new InstancedBufferAttribute(new Float32Array(form), 4))
@@ -137,6 +137,7 @@ export function createBlades({ at, normal, turf, centre, size, uniforms, range, 
       mesh = new Mesh(g, material)
       mesh.receiveShadow = true
       mesh.userData.count = count
+      mesh.userData.fieldHeight = height
       group[prepareBlade]?.(mesh)
       group.add(mesh)
     }
@@ -164,11 +165,17 @@ export function createBlades({ at, normal, turf, centre, size, uniforms, range, 
           i <= Math.min(nx - 1, Math.floor((v.x + R - x0) / FIELD));
           i++
         ) {
-          const x = x0 + (i + 0.5) * FIELD,
-            z = z0 + (j + 0.5) * FIELD,
-            d = Math.hypot(x - v.x, z - v.z, at(x, z) - v.y)
+          // A field keeps its root positions until eviction. Use the same
+          // height for distance tests and skip previously empty fields.
+          const key = j * nx + i
+          const cached = fields.get(key)
+          if (cached === null) continue
+          const x = x0 + (i + 0.5) * FIELD, z = z0 + (j + 0.5) * FIELD
+          const elevation = cached ? cached.userData.fieldHeight : at(x, z)
+          const dx = x - v.x, dy = elevation - v.y, dz = z - v.z
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz)
           if (d > R + FIELD) continue
-          const m = field(i, j)
+          const m = cached ?? field(i, j, key, elevation)
           if (m) {
             m.visible = true
             if (d > PLAIN) m.geometry.setDrawRange(15, 3)

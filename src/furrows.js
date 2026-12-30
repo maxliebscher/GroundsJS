@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed mask lifetime to follow the host material.
 import { DataTexture, LinearFilter, RedFormat, Vector2, Vector3, Vector4 } from 'three'
 import { HASH_GLSL } from './hash.js'
 import { checkHost, ownMaterial } from './ownership.js'
@@ -41,7 +40,7 @@ export function prepareFurrows({ bearing = 0, width = 17, centre = [0, 0], ploug
   return {
     fieldMask: { value: mask ? maskMap(mask, far, centre) : null }, fieldReach: { value: far },
     fieldTurn: { value: new Vector2(Math.cos(bearing), Math.sin(bearing)) }, fieldStrip: { value: new Vector4(centre[0], centre[1], width, balk) }, fieldBits: { value: [0, 1, 2, 3].map(row) },
-    fieldRidge: { value: new Vector4(spacing, depth, near, far) }, fieldAmount: { value: amount }, fieldDark: { value: dark }, fieldLight: { value: light }
+    fieldRidge: { value: new Vector4(spacing, depth, near, far) }, fieldAmount: { value: Math.min(1, amount) }, fieldDark: { value: dark }, fieldLight: { value: light }
   }
 }
 
@@ -52,7 +51,10 @@ export function installFurrows(material, uniforms, borrowed = false) {
 
 function patchFurrows(shader, uniforms) {
   const masked = uniforms.fieldMask.value !== null
-  // Other patches may paint the colour themselves, the furrows only need the place behind it.
+  // Both ground recipes set colour and normals after the standard maps.
+  // Keep the ordinary material hook for a standalone field.
+  const finish = shader.fragmentShader.includes('/* ground-finish */')
+    ? '/* ground-finish */' : '#include <normal_fragment_maps>'
   for (const [part, code] of [['common', shader.vertexShader], ['project_vertex', shader.vertexShader], ['common', shader.fragmentShader], ['alphamap_fragment', shader.fragmentShader], ['normal_fragment_maps', shader.fragmentShader]])
     if (!code.includes(`#include <${part}>`)) throw new Error(`ploughMaterial() needs #include <${part}> in the shader. An earlier onBeforeCompile removed it`)
   Object.assign(shader.uniforms, uniforms)
@@ -80,14 +82,15 @@ function patchFurrows(shader, uniforms) {
         ridge = mix(.5, ridge, fade.x);
         return vec3(ridge, clod, fieldRidge.y*(ridge + (clod - .5)*.75));
       }`)
-      .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+      .replace(finish, `${finish}
       vec2 fieldAt = vField.xz - fieldStrip.xy; fieldAt = vec2(fieldAt.x*fieldTurn.x + fieldAt.y*fieldTurn.y, fieldAt.y*fieldTurn.x - fieldAt.x*fieldTurn.y);
       float fieldOn = 0.; vec2 fieldFade = vec2(0.);
       {
         float s = fieldAt.x/fieldStrip.z, cell = floor(s), rim = min(s - cell, cell + 1. - s)*fieldStrip.z, reach = length(vField.xz - fieldStrip.xy), px = max(fwidth(fieldAt.x), fwidth(fieldAt.y));
         int n = int(cell) + 128;
         if (n >= 0 && n < 256) { float word = fieldBits[n >> 6][(n >> 4) & 3]; fieldOn = float((int(word) >> (n & 15)) & 1); }
-        fieldOn *= fieldAmount*smoothstep(fieldStrip.w*.55, fieldStrip.w, rim + .3*fieldNoise(fieldAt*1.7) - .15 + 1e-4)*(1. - smoothstep(fieldRidge.w*.8, fieldRidge.w, reach));
+        fieldOn *= fieldAmount*(1. - smoothstep(fieldRidge.w*.8, fieldRidge.w, reach));
+        if (fieldStrip.w > 0.) fieldOn *= smoothstep(fieldStrip.w*.55, fieldStrip.w, rim + .3*fieldNoise(fieldAt*1.7) - .15 + 1e-4);
         if (fieldRidge.z > 0.) fieldOn *= smoothstep(fieldRidge.z*.9, fieldRidge.z, reach);
 ${masked ? '        fieldOn *= texture2D(fieldMask, (vField.xz - fieldStrip.xy)/(2.*fieldReach) + .5).r;\n' : ''}        fieldFade = vec2(1. - smoothstep(fieldRidge.x*.22, fieldRidge.x*.6, px), 1. - smoothstep(.012, .045, px));
         if (fieldOn > .01) {
@@ -95,8 +98,7 @@ ${masked ? '        fieldOn *= texture2D(fieldMask, (vField.xz - fieldStrip.xy)/
           vec3 earth = mix(fieldDark, fieldLight, clamp(.2 + .5*r.x + (r.y - .5)*.75, 0., 1.))*(.82 + .36*fieldNoise(fieldAt*vec2(.3, .05) + 3.))*(.8 + .4*fine);
           diffuseColor.rgb = mix(diffuseColor.rgb, earth, fieldOn);
         }
-      }`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      }
       if (fieldOn > .01 && fieldFade.x > 0.) {
         const float e = .012; float h = fieldRelief(fieldAt, fieldFade).z;
         vec2 slope = (vec2(fieldRelief(fieldAt + vec2(e, 0.), fieldFade).z, fieldRelief(fieldAt + vec2(0., e), fieldFade).z) - h)/e*fieldOn*.6;

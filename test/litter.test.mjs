@@ -1,4 +1,6 @@
-// Added checks for contact indexing and bed-space grain coordinates.
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4, Vector3 } from 'three'
@@ -194,12 +196,17 @@ test('the tree collar carries steps without treating the trunk as a platform',()
 })
 
 test('source bounds limit candidate area before advection',()=>{
-  let calls=0
+  let calls=0, landed=0
   const g=createLitter({...options,sourceBounds:[-2,-1,-.5,1],transport:x=>{
-    if(calls++%4===0) assert.ok(x>=-1&&x<=-.5)
+    if(calls++%4===0) {
+      assert.ok(x>=-2&&x<=-.5)
+      if(x+.5>=-1) landed++
+    }
     return [.5,0]
   }})
-  assert.equal(calls,40*4)
+  assert.equal(calls,120*4)
+  assert.ok(landed>40 && landed<120)
+  assert.equal(g.group.children.filter(t=>t.isLOD).reduce((n,t)=>n+t.children[0].count,0),landed)
   g.dispose()
   assert.throws(()=>createLitter({...options,sourceBounds:[1,0,-1,1]}),RangeError)
 })
@@ -325,4 +332,33 @@ test('gravel contact stays local, survives recompilation and releases its map',a
   map.addEventListener('dispose',()=>{disposed=true})
   field.dispose()
   assert.ok(disposed)
+})
+
+test('wind can carry material from outside the patch in group coordinates',()=>{
+  const g=createLitter({...options,centre:[3,-2],sourceBounds:[0,-3,1,-1],transport:()=>[2,0]})
+  try {
+    let count=0
+    for (const tile of g.group.children.filter(t=>t.isLOD)) {
+      const m=tile.children[0]
+      count+=m.count
+      for(let i=0;i<m.count;i++) {
+        const x=m.instanceMatrix.array[i*16+12]
+        assert.ok(x>=2 && x<=3)
+      }
+    }
+    assert.equal(count,80)
+  } finally { g.dispose() }
+})
+
+test('surface objects and names select the same forest weather',async()=>{
+  const {getSurface}=await import('groundsjs')
+  for(const name of ['forestFloor','forestTrack']) {
+    const make=surface=>createLitter({size:[.5,.4],density:0,bedType:'autumn',layers:[{surface,angle:.3}]})
+    const a=make(name),b=make(getSurface(name))
+    try {
+      assert.equal(a.uniforms.gWeather,undefined)
+      assert.equal(b.uniforms.gWeather,undefined)
+      assert.equal(b.at(0,0),a.at(0,0))
+    } finally { a.dispose(); b.dispose() }
+  }
 })

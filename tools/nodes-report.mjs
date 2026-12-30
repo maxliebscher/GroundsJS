@@ -1,13 +1,47 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to check batch completeness and heavy-scene scaling before publishing timings.
 // Selection and acceptance rules shared by capture and offline tests.
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cases, controls } from '../examples/compare-nodes/cases.js'
 import { hasHeightProbe, heightTolerance } from '../examples/compare-nodes/heights.js'
 import { benchmarkCases, summarize } from '../examples/compare-nodes/benchmark.js'
+import { litterList, litterPaths } from '../examples/compare-nodes/litter.js'
+import { livingShots, paths } from '../examples/compare-nodes/living.js'
+
+export const motionLimits = { temporalRatio: .75, minMean: .95, maxMean: 1.05 }
+const studies = livingShots.filter(shot => shot.motion)
+
+// A native sampling study has no treatment to approve. Any pair, including
+// a pair from a saved report, must meet both bounds on both renderers.
+export function motionViolations({ id, motion, sampling }) {
+  const study = studies.find(s => s.id === id)
+  if (!study && !motion && !sampling) return []
+  if (sampling && (motion || study?.motion !== 'reference')) return ['Unexpected native sampling result']
+  const result = sampling ?? motion
+  if (result?.frames !== 12 || typeof result.file !== 'string' || !result.file) return ['Missing or incomplete motion study']
+  const errors = []
+  for (const side of ['classic', 'nodes']) {
+    const row = result[side]
+    const base = sampling ? row?.native : row?.off
+    const valid = s => Number.isSafeInteger(s?.samples) && s.samples > 0 && Number.isFinite(s.rms) && s.rms >= 0
+    if (!valid(base) || !Number.isFinite(base.meanRatio) || base.meanRatio <= 0 ||
+        (sampling && (row.off || row.on || row.temporalRatio !== undefined))) {
+      errors.push(side + ' invalid motion baseline')
+      continue
+    }
+    if (sampling) continue
+    const ratio = row.temporalRatio, mean = row.on?.meanRatio
+    if (!valid(row.on) || row.on.samples !== base.samples || !base.rms ||
+        !Number.isFinite(ratio) || ratio < 0 || Math.abs(ratio - row.on.rms / base.rms) > 1e-6 ||
+        ratio > motionLimits.temporalRatio)
+      errors.push(side + ' temporalRatio ' + ratio + ' must be valid and <= ' + motionLimits.temporalRatio)
+    if (!Number.isFinite(mean) || mean < motionLimits.minMean || mean > motionLimits.maxMean)
+      errors.push(side + ' meanRatio ' + mean + ' outside ' + motionLimits.minMean + '..' + motionLimits.maxMean)
+  }
+  return errors
+}
 
 export function selectCases(filter, timing = false) {
   if (filter === undefined && !timing) return cases
@@ -100,7 +134,47 @@ export function plausibility(rows, settings) {
 
 // Audit identities, not just totals. A duplicate must never hide a missing
 // pair. Validate the files on disk even if the page reported success.
+async function auditLitter(report, folder) {
+  const { backends, litter, tolerance } = report
+  const images = new Set(), timings = new Set(), problems = []
+  for (const backend of backends) {
+    for (const { id, view } of litterList()) images.add(backend + '/litter-' + id + '-' + view + '.png')
+    for (const view of Object.keys(litterPaths)) {
+      if (backend === backends[0]) timings.add([backend, 'classic', view].join('/'))
+      timings.add([backend, 'nodes', view].join('/'))
+    }
+  }
+  const expected = images.size
+  for (const { backend, id, view, file, stats, workload } of litter.images) {
+    const key = backend + '/litter-' + id + '-' + view + '.png'
+    const errors = []
+    if (!images.delete(key) || key !== file) errors.push('Duplicate or unexpected sheet')
+    else if (!(await stat(join(folder, file)).catch(() => null))?.size) errors.push('Missing sheet')
+    if (![stats?.on, stats?.off].every(v => v?.mae >= 0 && v.mae <= tolerance.maxMAE))
+      errors.push('Material RGB mismatch')
+    if (![stats?.classicChange, stats?.nodesChange].every(v => v?.mae > 0))
+      errors.push('Both states rendered identically')
+    if (workload?.length !== 4 || workload[1].pieces < 1 ||
+        workload.some((p,i) => p.distance !== parseFloat(view) || p.pieces !== workload[i%2].pieces ||
+          p.levels.length !== 3 || p.levels.some((n,k) => n !== workload[i%2].levels[k] || (view === '10m' && n))))
+      errors.push('Inconsistent instance counts')
+    if (errors.length) problems.push({ backend, id, reason: view + ' ' + errors.join(', ') })
+  }
+  for (const file of images) problems.push({ id: file, reason: 'Missing litter comparison' })
+  for (const row of litter.timings) {
+    const { backend, timer, view, off, on } = row
+    const a = off?.gpuMsPerFrame, b = on?.gpuMsPerFrame
+    const ok = timings.delete([backend,timer,view].join('/')) && row.passed &&
+      [a,b].every(v => v?.count === 20 && Number.isFinite(v.p95) && v.p95 > 0) &&
+      row.delta === b.p95 - a.p95 && row.delta <= .6
+    if (!ok) problems.push({ backend, id: timer, reason: view + ' invalid GPU timings or over 0.6 ms' })
+  }
+  for (const id of timings) problems.push({ id, reason: 'Missing litter timings' })
+  return { expected, problems, passed: expected > 0 && !problems.length && !report.failures.length }
+}
+
 export async function audit(report, folder) {
+  if (report.mode === 'litter') return auditLitter(report, folder)
   const missing = new Set(report.backends.flatMap(b => report.cases.map(id => b + '/' + id)))
   const problems = []
   for (const row of report.results) {
@@ -120,6 +194,26 @@ export async function audit(report, folder) {
   for (const key of missing) {
     const [backend, id] = key.split('/')
     problems.push({ backend, id, reason: 'Missing result' })
+  }
+  if (report.living) {
+    const needed = new Set(report.backends.flatMap(b => studies.flatMap(shot =>
+      (shot.views ?? Object.keys(paths)).map(view => [b, shot.id, view].join('/')))))
+    for (const row of report.living.images) {
+      const { backend, id, view } = row
+      if (!studies.some(s => s.id === id) && !row.motion && !row.sampling) continue
+      const errors = motionViolations(row)
+      const strip = (row.motion ?? row.sampling)?.file
+      if (typeof strip === 'string' && strip) {
+        const image = await stat(join(folder, strip)).catch(() => null)
+        if (!image?.isFile() || !image.size) errors.push('Missing motion strip ' + strip)
+      }
+      if (!needed.delete([backend, id, view].join('/'))) errors.push('Unexpected or duplicate motion study')
+      if (errors.length) problems.push({ backend, id, view, reason: view + ' ' + errors.join(', ') })
+    }
+    for (const key of needed) {
+      const [backend, id, view] = key.split('/')
+      problems.push({ backend, id, view, reason: 'Missing motion study ' + view })
+    }
   }
   const checks = {}
   if (report.mode === 'performance') {

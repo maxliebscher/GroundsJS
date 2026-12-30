@@ -49,20 +49,71 @@ const petals = `
   }
 `
 const roman = `
-  float r=(floor(radius)+0.5)*pitch;
-  float phase=((floor(cell.x)+0.5)/around-0.5)*24.+4.*r;
-  float ring=r*8.;
-  float diamond=abs(fract(phase)-0.5)+abs(fract(ring)-0.5);
-  vec3 pigment=mix(vec3(0.68,0.58,0.423),mix(vec3(0.19,0.155,0.132),vec3(0.32,0.204,0.123),step(0.7,id.x)),smoothstep(0.48-aa,0.48+aa,diamond));
-  if(r<0.28||r>1.75) pigment=vec3(0.54,0.426,0.29);
+  // Each cut stone carries one colour. The lattice follows the rings,
+  // so both strands of the guilloche step around the medallion.
+  float courseId=floor(radius);
+  float r=(courseId+.5)*pitch;
+  float turn=(floor(cell.x)+.5)/around-.5;
+  float blur=clamp(.65*gFp/pitch,.014,3.8);
+  vec3 bone=vec3(.69,.571,.377), carbon=vec3(.027,.032,.038);
+  vec3 red=vec3(.376,.071,.032), ochre=vec3(.633,.291,.052);
+  vec3 green=vec3(.027,.161,.141), slate=vec3(.032,.077,.127);
+  vec3 pigment=bone;
   if(radius<11.) {
-    // An inset of square tesserae with a stepped eight-point star.
+    // The central star is laid on a square grid, with an amber boss
+    // and alternating courses of dark basalt and warm limestone.
     vec2 k=abs(floor(cell));
     float star=min(max(k.x,k.y),.70710678*(k.x+k.y));
-    pigment=mix(vec3(.59,.51,.363),vec3(.27,.143,.086),step(5.9,star)*step(star,7.2));
-    if(length(k)<2.9) pigment=vec3(.43,.303,.151);
+    pigment=star<2.8 ? ochre : (star<4. ? red : bone);
+    if(star>=5.2) pigment=star<7.3 ? carbon : green;
+    if(star>=8.5) pigment=bone;
+    if(k.x+k.y<1.) pigment=carbon;
+  } else if(courseId<15.){
+    pigment=courseId==13. ? ochre : carbon;
+  } else if(courseId<40.){
+    // Eight folded leaves. A turn in the vein is also a change of stone.
+    float fold=fract(turn*8.+.5)-.5;
+    float arc=fold*r*37.4;
+    float along=courseId-26.;
+    float outline=abs(arc)+.72*abs(along)+.021*along*along-9.83;
+    float front=1.-smoothstep(-blur,blur,outline);
+    float inner=1.-smoothstep(-1.63-blur,-1.63+blur,outline);
+    float alternate=mod(floor(turn*8.+.5),2.);
+    vec3 rich=mix(red,green,alternate);
+    vec3 shade=mix(vec3(.21,.036,.014),slate,alternate);
+    vec3 leaf=mix(shade,rich,step(.0,arc));
+    leaf=mix(leaf,ochre,1.-smoothstep(.71-blur,.71+blur,abs(arc)));
+    float bead=length(vec2((.5-abs(fold))*22.,along-5.));
+    pigment=mix(bone,red,1.-smoothstep(2.4-blur,2.4+blur,bead));
+    pigment=mix(mix(pigment,carbon,front),leaf,inner);
+  } else if(courseId<43.){
+    pigment=courseId<42. ? carbon : ochre;
+  } else if(courseId<57.){
+    float angle=turn*6.2831853*13.;
+    float loop=3.33*sin(angle);
+    float band=courseId-49.5;
+    float a=abs(band-loop), b=abs(band+loop);
+    float over=step(0.,cos(angle));
+    float farBand=mix(a,b,over), nearBand=mix(b,a,over);
+    vec3 back=mix(bone,red,over), braid=mix(red,bone,over);
+    pigment=mix(slate,ochre,1.-smoothstep(1.-blur,1.+blur,abs(band)+.7*(3.3-abs(loop))));
+    pigment=mix(pigment,back,1.-smoothstep(1.47-blur,1.47+blur,farBand));
+    pigment=mix(pigment,carbon,1.-smoothstep(2.42-blur,2.42+blur,nearBand));
+    pigment=mix(pigment,braid,1.-smoothstep(1.45-blur,1.45+blur,nearBand));
+  } else if(courseId<60.){
+    pigment=courseId==58. ? green : bone;
+  } else if(courseId<76.){
+    float across=turn*32.;
+    float diamond=abs(fract(across)-.5)*14.+abs(courseId-67.5);
+    float outer=1.-smoothstep(6.7-blur,6.7+blur,diamond);
+    pigment=mix(carbon,bone,outer);
+    pigment=mix(pigment,mix(red,green,mod(floor(across),2.)),
+      1.-smoothstep(4.5-blur,4.5+blur,diamond));
+    pigment=mix(pigment,ochre,1.-smoothstep(1.66-blur,1.66+blur,diamond));
+  } else {
+    pigment=courseId<78. ? red : (courseId<80. ? carbon : bone);
   }
-  if(abs(r-1.72)<0.028) pigment=vec3(0.24,0.101,0.063);
+  pigment=mix(pigment,vec3(.307,.229,.141),smoothstep(.023,.102,gFp));
 `
 
 // Keep entire tesserae at the broken edge of the roundel.
@@ -71,16 +122,21 @@ const surround = `
   // before the faces, leaving fragmentary traces of the old design.
   vec3 scour=gTex(p*1.67,1.67);
   vec4 dustBed=textureGrad(gMineral,p*6.4,gDx*6.4,gDy*6.4);
-  float tread=1.-smoothstep(.19,.97,length(p+vec2(.13,-.04))+.49*(scour.g-.5));
+  float tread=smoothstep(.15,.83,gWear+.29*(scour.g-.5));
   float powder=.58*scour.r+.28*pores.b+.14*dustBed.r;
-  float veil=smoothstep(.35,.78,powder+.26*tread);
-  float jointFill=(1.-face)*smoothstep(.18,.63,powder+.24*tread);
-  float haze=.39*tread*veil+.095*veil;
+  float veil=smoothstep(.39,.78,powder+.24*gI.r-.19*tread);
+  float jointFill=(1.-face)*smoothstep(.23,.78,powder+.16*tread+.21*gI.r);
+  float haze=.25*veil+.035*tread;
   vec3 limeDust=vec3(.46,.382,.267)*(.72+.21*dustBed.r+.19*pores.g);
-  s.colour=mix(s.colour,limeDust,max(.62*jointFill,haze));
+  float salt=face*(1.-farFade)*smoothstep(.52,.81,.45*dustBed.r+.37*pores.r+.18*scour.r);
+  s.colour*=1.+.29*salt+.21*(scour.g-.5)+.24*(dustBed.r-.5);
+  s.colour=mix(s.colour,limeDust,max(.44*jointFill,haze));
   s.ao=mix(s.ao,.88,jointFill);
+  s.lit=jointLight((1.-face)*(1.-jointFill),1.);
   s.slope=mix(s.slope,.31*(dustBed.gb-.5),jointFill);
-  s.rough=mix(s.rough,.84,max(veil,jointFill));
+  s.rough=mix(.57+.14*(id.y-.5)-.24*tread+.09*salt,.89,max(.76*veil,1.-face));
+  s.pores=mix(.87,.41-.21*tread,face);
+  s.slope*=1.-.41*tread*face;
   float loss=max(0.,sin(7.*p.x+2.*p.y)+0.51*cos(12.*p.y));
   if(r>1.82-0.13*loss-0.058*id.w){
     ${flagSites('p/0.38',0.86)}
@@ -89,7 +145,8 @@ const surround = `
     float seam=0.005+0.004*(0.5-pores.r);
     float slab=1.-clamp((seam-joint+halfPixel)/(2.*halfPixel),0.,1.)
                   +clamp((-seam-joint+halfPixel)/(2.*halfPixel),0.,1.);
-    s.depth=-0.004+(0.004-0.0014*flag.z)*slab;
+    s.depth=-.004+(.004-.0014*flag.z)*smoothstep(.002,.008,joint);
+    s.pores=.47+.37*(1.-slab);
     s.colour=mix(vec3(0.092,0.067,0.039),mix(vec3(0.29,0.225,0.16),vec3(0.56,0.47,0.37),flag.w),slab)
       *(0.33+0.94*n.r+0.42*pores.r);
     s.ao=0.59+0.41*slab;
@@ -118,14 +175,17 @@ const surround = `
     float lip=socket*(1.-smoothstep(.0,.002+gFp,min(edge.x,edge.y)*pitch));
     vec3 mortar=vec3(.39,.313,.218)*(.24+.78*grit.r+.69*pores.r);
     s.colour=mix(s.colour,mortar*(1.-.26*socket),lime);
-    s.depth=mix(s.depth,-.002-.0016*socket+.0011*lip,lime);
+    if(radiusM<1.82) s.depth=-.002-.0016*step(.46,id.g);
+    s.pores=mix(s.pores,.83,lime);
     s.ao=mix(s.ao,.89-.25*lip,lime);
+    s.lit=jointLight(mix((1.-slab)*(1.-crust),socket,lime),1.);
     s.slope=mix(s.slope,.46*(grit.gb-.5)+.32*(pores.gb-.5),lime);
     s.rough=mix(s.rough,.92,lime);
   }
 `
 
 function inlay(name, title, pitch, design) {
+  const flag = {}, tint = [0, 0, 0, 0]
   return {
     name,
     title,
@@ -133,16 +193,17 @@ function inlay(name, title, pitch, design) {
     step: { kind: 'stone', material: 'stone', hard: true },
     relief: 0.004,
     ...(design===roman ? {
+      settle: (wear, fines) => .002 * fines - .0045 * wear,
       swell(x,z) {
         const radius=Math.hypot(x,z)
         if(radius<=1.82) return 0
-        const slab=cell(x,z,.38)
+        const slab=cell(x,z,.38,.86,flag)
         return smooth(1.82,2.1,radius)*(.022*(slab.h[2]-.5)-.013*(1-smooth(0,.026,slab.edge)))
       }
     } : {}),
     depth(x, z) {
       if (design === roman) {
-        const east = x
+        const east = x, south = z
         // A shared deformation carries both sides of each mortar line.
         // Leave the central keystone and the outer broken edge fixed.
         const worldRadius=Math.hypot(x,z)
@@ -153,26 +214,31 @@ function inlay(name, title, pitch, design) {
         if (radius < 11*pitch) {
           const i=Math.round(x/pitch), j=Math.round(z/pitch)
           const u=pitch*.5-Math.abs(x-i*pitch), v=pitch*.5-Math.abs(z-j*pitch)
-          const corner=(u+v-.0038*hash4(i,j,401)[1])*.7071
+          const id=hash4(i,j,401,tint)
+          const corner=(u+v-.0038*id[1])*.7071
           const edge=Math.min(11*pitch-radius,u,v,corner)
-          return -0.004+(0.004-0.0009*hash4(i,j,401)[0])*smooth(0.0005,0.00165,edge)
+          return -0.004+(0.004-0.0009*id[0])*smooth(0.0005,0.00165,edge)
         }
         const ring = Math.floor(radius / pitch)
         x = pitch * (Math.atan2(z, x) / (2 * Math.PI) + 0.5) * Math.round((ring + 0.5) * 2 * Math.PI)
-        const loss = Math.max(0, Math.sin(7 * east + 2 * z) + 0.51 * Math.cos(12 * z))
-        const id = hash4(Math.floor(x / pitch), ring, 401)
+        const loss = Math.max(0, Math.sin(7 * east + 2 * south) + 0.51 * Math.cos(12 * south))
+        const id = hash4(Math.floor(x / pitch), ring, 401, tint)
         if ((ring + 0.5) * pitch > 1.82 - 0.13 * loss - 0.058 * id[3]) {
           if(radius<1.82) return -.002 - (id[1]>.46 ? .0016 : 0)
-          const slab = cell(east, z, 0.38)
+          const slab = cell(east, south, 0.38, .86, flag)
           return -0.004 + (0.004 - 0.0014 * slab.h[2]) * smooth(0.002, 0.008, slab.edge)
         }
-        z = radius
+        if (id[2] > .951 && Math.sin(ring * .42 + Math.floor(x / pitch) * .17) > .27) return -.004
+        const u=pitch*(.5-Math.abs(x/pitch-Math.floor(x/pitch)-.5))
+        const v=pitch*(.5-Math.abs(radius/pitch-ring-.5))
+        const edge=Math.min(u,v,.7071*(u+v-.0042*id[1]))
+        return -.004+(.004-.0009*id[0])*smooth(.0005,.00165,edge)
       }
       const i = Math.floor(x / pitch),
         j = Math.floor(z / pitch)
       let edge = pitch * Math.min(0.5 - Math.abs(x / pitch - i - 0.5), 0.5 - Math.abs(z / pitch - j - 0.5))
       if(design===petals) {
-        const [a,b,c,d]=hash4(i,j,401)
+        const [a,b,c,d]=hash4(i,j,401,tint)
         const u=Math.abs(x-pitch*(i+(c>=.5 ? 1 : 0)))
         const v=Math.abs(z-pitch*(j+(d>=.5 ? 1 : 0)))
         if (b>.88) {
@@ -180,7 +246,7 @@ function inlay(name, title, pitch, design) {
           edge=Math.min(edge,Math.max(run+v,.62*run+1.58*v-.004)-.022*(b-.88)/.12)
         }
       }
-      return -0.004 + (0.004 - 0.0009 * hash4(i, j, 401)[0]) * smooth(0.0005, 0.00165, edge)
+      return -0.004 + (0.004 - 0.0009 * hash4(i, j, 401, tint)[0]) * smooth(0.0005, 0.00165, edge)
     },
     glsl: `void ${name}Surface(vec2 p,inout Surface s){
       const float pitch=${pitch};
@@ -201,7 +267,12 @@ function inlay(name, title, pitch, design) {
       vec3 n=gTex(p*0.35,0.35), pores=gTex(p*5.,5.);
       vec2 edge=0.5-abs(uv-0.5);
       float d=min(edge.x,edge.y)*pitch;
-      ${design===roman ? 'if(radius<11.) d=min(min(d,(11.-radius)*pitch),.7071*((edge.x+edge.y)*pitch-.0038*id.y));' : ''}
+      ${design===roman ? `
+        if(radius<11.) d=min(d,(11.-radius)*pitch);
+        d=min(d,.7071*((edge.x+edge.y)*pitch-(radius<11. ? .0038 : .0042)*id.y));
+        float socketLoss=radius>=11. && id.z>.951 && sin(courseId*.42+floor(cell.x)*.17)>.27 ? 1. : 0.;
+        float inlayDepth=-.004+(.004-.0009*id.x)*smoothstep(.0005,.00165,d)*(1.-socketLoss);
+      ` : ''}
       ${design===petals ? `
         // A diagonal break across one corner and smaller chips along
         // unsupported glaze edges expose the red cement body.
@@ -227,14 +298,22 @@ function inlay(name, title, pitch, design) {
       float farFade=smoothstep(0.15,0.55,gFp/pitch);
       float face=mix(smoothstep(0.0005,0.00165+gFp*0.21,d),1.-0.004/pitch,farFade);
       ${design===roman ? `
-        float wear=smoothstep(0.58,0.78,n.g+0.18*(pores.r-0.5));
-        pigment=mix(pigment,vec3(0.44,0.366,0.25),wear);
-        face*=1.-wear*mix(step(0.82,id.z),0.18,farFade);
+        float polish=gWear*smoothstep(.36,.78,n.g+.18*(pores.r-.5));
+        face*=1.-socketLoss*(1.-farFade);
+        // A broken corner exposes the stone's pale body. Hairline calcite
+        // follows the cut direction of a single tessera.
+        vec2 saw=uv-.5;
+        float line=abs(saw.x+1.3*(id.z-.5)*saw.y+.19*(pores.r-.5)+.78*(id.a-.5));
+        float calcite=1.-smoothstep(.012,.036+gFp*34.,line);
+        float lip=(1.-smoothstep(.0008,.0034+gFp,d))*face*smoothstep(.41,.72,pores.g);
+        pigment=mix(pigment,vec3(.69,.571,.377),.34*(1.-farFade)*(lip+calcite*step(.84,id.g)));
+        pigment*=1.-.17*polish;
       ` : ''}
-      s.depth=-0.004+(0.004-0.0009*id.x)*face;
+      s.depth=${design===roman ? 'inlayDepth' : '-.004+(.004-.0009*id.x)*face'};
       s.colour=mix(vec3(0.1,0.081,0.066),pigment*mix(0.83+0.34*id.y,1.,farFade),face)*(0.58+0.57*n.r+0.25*pores.r);
       s.slope=(id.zw-0.5)*0.033+(pores.gb-0.5)*0.086;
       s.ao=0.57+0.43*face;
+      ${design===roman ? '' : 's.lit=jointLight(1.-face,1.);'}
       s.rough=0.47+0.29*(n.b-0.5);
       s.slope*=1.-0.72*farFade;
       vec2 bevel=sign(uv-0.5)*(0.27*(1.-smoothstep(0.001,0.004+gFp,edge*pitch))*(1.-farFade));
