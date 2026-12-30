@@ -8,7 +8,8 @@ export function scatterSky(image,box,batch) {
   const {data,width,height}=image
   const sx=(width-1)/box.z, sz=(height-1)/box.w
   const m=batch.instanceMatrix.array
-  for(let k=0;k<16*batch.count;k+=16){
+  const count=batch.userData?.fullCount ?? batch.count
+  for(let k=0;k<16*count;k+=16){
     const x=(m[k+12]-box.x)*sx, z=(m[k+14]-box.y)*sz
     const radius=Math.hypot(m[k],m[k+1],m[k+2])
     const rx=Math.hypot(1.63*radius*sx,1),rz=Math.hypot(1.63*radius*sz,1)

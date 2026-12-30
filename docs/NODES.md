@@ -53,11 +53,12 @@ The original factories own the geometry, material settings, masks, uniform objec
 
 | Source | GLSL responsibility | TSL mapping |
 | --- | --- | --- |
-| `material.js`, `mineral.js`, `weather.js` | Local wear, dust, planting, caps, drops, porous dampening, film, climate, grit and mineral highlights | Reuse field maps, layer state and sun. Apply the same masks to colour, roughness, metalness, slopes and occlusion |
+| `material.js`, `mineral.js`, `weather.js` | Local wear, dust, planting, caps, drops, porous dampening, film, climate and mineral grain | Reuse field maps, layer state and sun. Apply the same masks to colour, roughness, metalness, slopes and occlusion |
 | `furrows.js` | Plough rows, optional field mask, alpha and furrow normals on a host material | World coordinates, mask sampler, derivatives and standard material channels |
 | `paving.js`, `paths/` | Paving grain, stone state, colour, roughness and normal on individual and instanced pieces. Paths reuse these materials | Instance attributes and a grain sampler in group coordinates for generated paving or world coordinates for a shared material. Keep path layout, mitres, cuts and grading on the CPU |
 | `stone-field.js`, `stone-seams.js`, `stone-water.js` | Joint bed variants, sockets, wear mask, rain, polished crystals, inlet metal, seam shading, pool depth and ripples | Shared surface graph plus attributes, texture samples, basin parameters and standard lighting |
 | `tracks.js`, `sole-map.js`, `wheel-map.js`, `water.js` | Track directions, tread, sole pages and wheel beds. Pooled water shades by clearance, wave slope and Fresnel | Field and atlas lookups, contact and wetness masks, separate transparent water surface |
+| [`createSnowSurface`](SNOW-SURFACE.md) | Local light map, compressed snow, loose pieces and crystal facets | Shared CPU lighting and geometry, node materials and partial texture updates |
 | `reactive/index.js`, `reactive/shaders.js` | One shader pair for near and far deformation and instanced crust. Packed integer heights, trails, local occlusion, snow, mud, dry and wet sand, debug views, shadows and fog | Integer texture loads, bit casts, vertex displacement, interpolated state, fragment lighting and renderer output. Reuse the deformation field, mesh and crust |
 | `litter/index.js`, `litter/grain.js`, `litter/gravel-contact.js` | Leaf and bark markings, veins, normals, transmission, roughness and host contact darkening | Instance and vertex attributes, material channels, directional light contribution and contact texture |
 | `weather.js`, `moss.js` | Deposit vertex and fragment hook for pressed litter and shoots. Moss cushions, lichen, algae, mineral and wall projection inside the weather function | Local coordinates, UVs and growth switches, field gradients, slope and occlusion in the same surface graph |
@@ -83,10 +84,11 @@ The CPU solvers, height queries, mesh builders, generated textures, layer bakes,
 - Ground depth needs renderable half-float targets. Ground fields and depth use byte or half-float interpolation and explicit loads for float32 samples. The offline WebGPU shader test builds the ground and depth pages with `float32-filterable` disabled. It checks bindings and generated loads. It cannot verify images on devices without the feature. The separate flow view requires renderable, filterable 32-bit floats. Check the texture limit when combining relief, tracks, weather, shadows or environment maps. On Three r187 a blend of slabs and sand with relief, tracks and leaf litter uses 16 fragment texture slots. Each directional shadow needs one more.
 - Flow and reactive ground use built-in daylight by default. Both renderers share the [scene light selection](REACTIVE.md) for `light: 'scene'`.
 - The renderer supplies PBR lighting, derivatives, shadows, fog and output conversion. In particular flow uses the renderer's shadow filter. The classic renderer's fixed PCF rotation is specific to its shader chunk. Compare shadows separately from the material-only run.
+- Reactive ground uses each renderer's built-in fog order. Classic WebGL mixes fog after tone mapping and colour conversion with a fog colour in the output space. Nodes use the renderer's scene fog before output conversion. Read signed coordinates (debug view 5) into a linear floating-point target with no tone mapping.
 
 ## Parity notes
 
-The image comparison on an RTX 3080 Laptop with Chrome 159 and Three r187 passed all 500 pairs with no failures. Both backends covered all 125 scenes in a close view at high quality and a plan view at medium quality. These results cover the default comparison settings.
+The published baseline passed all 500 pairs on an RTX 3080 Laptop with Chrome 159 and Three r187. Each backend covered 125 scenes in a close view at high quality and a plan view at medium quality. These numbers predate the [material refinements](SURFACES.md#material-refinements).
 
 | Node backend | Highest mean absolute RGB error, in sRGB levels out of 255 |
 | --- | --- |
@@ -98,7 +100,7 @@ The node entry remains **experimental** because hardware validation covers one G
 - **Terrain relief.** An assignment inside a conditional left Three free to restore the raw sprig template before projection. Both the colour and shadow paths now commit a fitted position outside the condition. Rejected sprigs collapse to zero area.
 - **Pebbles and soil.** The WebGL2 fallback inferred an integer input for a byte attribute bound through a floating-point vertex pointer. The adapter expands `fragmentKind` to floats with the same 0, 1 and 2 codes. This affects seven surfaces and five presets. Normalized stone wear still uses its original normalized samples.
 - **Lichen, field panels and honeycomb rock.** ANGLE D3D11 probes reproduced incorrect per-site values when temporaries were declared outside nested searches. On r187 and newer, the GL graph declares each temporary inside the loop. On r185–186 it walks the same nine sites in a single loop where control flow permits.
-- **Leaves and shoots.** Both renderers now use the `blade` attribute for loose litter and roots. Pressed weather deposits use `leafState`. The previous image comparisons predate this change.
+- **Leaves and shoots.** Both renderers batch forest litter by shape family. The vertex shader reads the original form from a shared table. Matted leaves share a texture with ground tint and needles. Pressed weather deposits use `leafState`.
 - **Ash stripes and volcanic rock.** In isolated ANGLE D3D11 tests a selected tint multiplied by itself after a nested search produced the unsquared value. The WebGPU calculation preserved the square. The original images show darker highlights on ash and a smaller change on volcanic grains. The node entry keeps the shared expression. Changing brightness globally would alter the result on other drivers.
 - **Flow.** Mirroring the solver texture in memory and filtering at `1-v` rounded bilinear weights differently on D3D11. The raw `view.target` now reads back in CPU row order on both backends, starting at minimum Z. When sampling that raw target through TSL on the WebGL2 backend, flip the UV's Y component to cancel Three's automatic render-target conversion. For visible contact, use `view.surfaceMap` with ordinary TSL coordinates as before.
 
@@ -112,6 +114,8 @@ The [comparison page](../examples/compare-nodes/index.html) renders on request. 
 | `--filter` or `--only` | All 125 cases | Comma-separated groups, exact IDs or unique names such as `pebbles,terrain-relief,reactive,flow-fine`. Unknown and ambiguous names fail before launch |
 | `--max-mae` | See limits below | One inclusive sRGB limit from 0 to 255 for all selected pairs, replacing the defaults |
 | `--quality` | `high` | `medium`, `low` |
+| `--litter` | Off | Runs 18 litter comparisons per backend and paired 1080p GPU timings at 0.5, 2 and 10 metres. Use this flag on its own. |
+| `--living` | Off | Adds 140 comparisons per backend at 1080p, including walking, close and distant views. The extra scenes have fixed camera and quality settings. |
 | `--view` | `detail` | `plan` |
 | `--shadows` | Off | Enable the directional shadow map |
 | `--channel` | Chrome, then bundled Chromium | Playwright browser channel such as `msedge` |
@@ -127,9 +131,13 @@ Groups are `surface`, `preset`, `terrain`, `paving`, `path`, `stone`, `reactive`
 | Maximum absolute height error for each required comparison, including the flow grid and skin | 0.0001 m |
 | Mean absolute contact shade error | 1/255 |
 
-These are regression limits. Only the listed metrics decide acceptance. To enforce a single RGB limit across the entire catalogue use `npm run compare:nodes -- --max-mae 1`. For one case use `npm run compare:nodes -- --filter terrain-relief`.
+Run `node tools/compare-nodes.mjs --litter` for the loose bed. Each sheet includes a full view and a native crop. The timed forest uses the same terrain, light and needles on both sides. The added cost is the change in p95 GPU milliseconds per frame over 20 batches per side. Missing timestamps, missing views or a change above 0.6 ms fail the run.
 
-For slabs, cobbles, planks, floorboards, tread plate, sand, tilth and puddle ice, `heights` also compares both shader depth functions against the shared CPU query and each other. It uses the surface lab's 128 × 128 lattice at 0.0137 m spacing, reporting mean and maximum absolute error in metres and the fraction over 0.1 mm. Flow cases compare the two renderers' simulation depth and reconstructed visible elevation after eight fixed ticks. The contact case compares the shade beneath two asymmetric instances at every texel centre. Other surfaces use the shared mesh or field data and the image comparison.
+With `--living`, native sampling studies compare a 12-frame sequence to a 4× reference on each axis. These record sampling error. For a paired treatment, each renderer must reduce temporal RMS error to at most 75% of the untreated value and preserve 95–105% of the reference mean luminance. Missing results fail the run. The snow controls require identical pixels after a local relight and a full bake. The close view also checks snow with all lights hidden or dimmed to zero. Each RGB channel must stay at or below 1 out of 255. Three further close views show moss on relief, turned rails and root contacts.
+
+These are regression limits. To enforce a single RGB limit across the entire catalogue use `npm run compare:nodes -- --max-mae 1`. For one case use `npm run compare:nodes -- --filter terrain-relief`.
+
+For raked soil, slabs, cobbles, planks, floorboards, tread plate, sand, tilth and puddle ice, `heights` also compares both shader depth functions against the shared CPU query and each other. It uses the surface lab's 128 × 128 lattice at 0.0137 m spacing, reporting mean and maximum absolute error in metres and the fraction over 0.1 mm. Flow cases compare the two renderers' simulation depth and reconstructed visible elevation after eight fixed ticks. The contact case compares the shade beneath two asymmetric instances at every texel centre. Other surfaces use the shared mesh or field data and the image comparison.
 
 All required height and contact checks passed in the verified run. For a failing grid, `worst.index` is the row-major sample index with minimum Z first. The two values follow the order in the comparison name.
 

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated stone details to use the bed coordinates.
 import { seamGrowth } from './stone-seams.js'
 import { socketShadows } from './stone-sockets.js'
 import { catchRain } from './stone-water.js'

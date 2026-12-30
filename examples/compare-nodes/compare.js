@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to benchmark paired renderers and performance-only controls.
 import * as THREE from 'three'
 import { WebGPURenderer } from 'three/webgpu'
 import * as grounds from 'groundsjs'
@@ -18,6 +17,7 @@ const query = new URLSearchParams(location.search)
 const backend = query.get('backend') === 'webgl' ? 'webgl' : 'webgpu'
 const batch = query.has('capture')
 const timing = batch && query.has('performance')
+const living = batch && query.has('living')
 const form = document.querySelector('form')
 const errors = [], warnings = []
 const frames = ['classic', 'nodes', 'delta'].map(id => {
@@ -60,7 +60,7 @@ async function start() {
   const b = new WebGPURenderer({ ...common, forceWebGL: backend === 'webgl' })
   for (const renderer of [a, b]) {
     renderer.setPixelRatio(1)
-    const { width, height } = timing ? benchmarkDefaults : settings
+    const { width, height } = timing || living ? benchmarkDefaults : settings
     renderer.setSize(width, height, false)
     if (renderer.domElement.width !== width || renderer.domElement.height !== height)
       throw new Error('Unexpected drawing buffer dimensions')
@@ -237,11 +237,35 @@ function run() {
 }
 form.addEventListener('submit', event => { event.preventDefault(); run() })
 form.addEventListener('change', run)
+async function livingCheck(config) {
+  if (!living || busy) throw new Error('Invalid material comparison session')
+  const { captureLiving, timeLiving } = await import('./living.js')
+  const { a, b, device, textures } = await (boot ??= start())
+  const sides = [{ api: gl, renderer: a }, { api: nodes, renderer: b }]
+  errors.length = warnings.length = 0
+  busy = true
+  try {
+    let result
+    device?.pushErrorScope('validation')
+    try {
+      result = config.timer ? await timeLiving(sides[config.timer === 'classic' ? 0 : 1], textures, config.view, config.litter)
+        : await captureLiving(sides, textures, config)
+      if (device) await device.queue.onSubmittedWorkDone()
+    } finally {
+      const error = await device?.popErrorScope()
+      if (error) errors.push(error.message)
+    }
+    if (lost || errors.length) throw new Error(lost ?? errors.join('\n'))
+    return { ...result, warnings: [...new Set(warnings)] }
+  } finally { busy = false }
+}
+
 if (batch) {
   status('Ready for capture')
   window.groundsComparison = {
     init: async () => (await (boot ??= start())).hardware,
     measure: id => compare(id, true),
     benchmark: timeCase,
+    living: livingCheck,
   }
 } else run()

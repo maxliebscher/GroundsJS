@@ -13,7 +13,8 @@ export function contactMap(ground) {
   ground.group.traverse(mesh => {
     if (!mesh.isInstancedMesh || (mesh.parent.name !== 'grounds-clods' && mesh.name !== 'grounds-stones')) return
     const a = mesh.instanceMatrix.array
-    for (let k = 0; k < mesh.count * 16; k += 16) {
+    const count = mesh.userData.fullCount ?? mesh.count
+    for (let k = 0; k < count * 16; k += 16) {
       const radius = scale * Math.hypot(a[k], a[k + 1], a[k + 2])
       if (radius < .55) continue
       pixels ??= new Uint8Array(width * height)

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to check per-ground bindings as well as grit and honeycomb inputs.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, ShaderLib, Vector3 } from 'three'
@@ -10,6 +9,7 @@ import { float, vec4 } from 'three/tsl'
 import * as gl from 'groundsjs'
 import * as nodes from 'groundsjs/nodes'
 import { build, maps } from './build.mjs'
+import { sourceOf } from '../../src/nodes/material.js'
 
 const camera = new PerspectiveCamera()
 camera.position.set(0.1, 1, 1.1)
@@ -142,7 +142,13 @@ test('quality changes recreate lazy blade nodes without patching application mes
     ground.setQuality(level)
     ground.update(camera, 2)
     assert.equal(ground.quality, level)
-    assertSurface(ground.group.getObjectByName('grounds-blades').children[0])
+    const batch = ground.group.getObjectByName('grounds-blades').children[0]
+    assertSurface(batch)
+    assert.ok(Number.isFinite(batch.userData.fieldHeight))
+    const shader = { ...ShaderLib.standard, uniforms: {} }
+    sourceOf(batch.material).onBeforeCompile(shader)
+    for (const key of ['gTime', 'gPatch', 'gNoise']) assert.equal(shader.uniforms[key], ground.uniforms[key])
+    assert.deepEqual(Object.keys(shader.uniforms).sort(), ['gNoise', 'gPatch', 'gTime', 'uRange'])
     assert.equal(guest.material.isNodeMaterial, undefined)
   }
   ground.dispose()

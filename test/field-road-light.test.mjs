@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Check the finished image so changes to the shader and lighting count too.
 import { spawnSync } from 'node:child_process'
+import { closeSync, openSync, readFileSync, unlinkSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,12 +18,25 @@ const mean = a => a.reduce((sum, v) => sum + v, 0) / a.length
 test('field road has no continuous bright band between the wheel lanes in either top view', t => {
   const sheet = fileURLToPath(new URL('../docs/media/field-road.webp', import.meta.url))
   const bytes = 3 * width * (2 * height + gap)
-  const { status, error, stdout, stderr } = spawnSync('ffmpeg', [
+  const args = [
     '-v', 'error', '-nostdin', '-threads', '1', '-i', sheet, '-vf', `format=rgb24,crop=${width}:ih:iw-${width}:0`,
     '-frames:v', '1', '-f', 'rawvideo', '-',
-  ], { maxBuffer: bytes })
-  if (error) throw error
-  assert.equal(status, 0, stderr.toString())
+  ]
+  let { status, error, stdout, stderr } = spawnSync('ffmpeg', args, { maxBuffer: bytes })
+  if (error?.code === 'EPERM' && process.platform === 'win32') {
+    const raw = new URL(`./.field-road-${process.pid}.rgb`, import.meta.url)
+    const fd = openSync(raw, 'wx')
+    t.after(() => unlinkSync(raw))
+    try {
+      const child = spawnSync('ffmpeg', args, { stdio: ['ignore', fd, 'inherit'] })
+      if (child.error) throw child.error
+      assert.equal(child.status, 0)
+    } finally { closeSync(fd) }
+    stdout = readFileSync(raw)
+  } else {
+    if (error) throw error
+    assert.equal(status, 0, stderr.toString())
+  }
   assert.equal(stdout.length, bytes)
   for (const [light, offset] of [['sun', 0], ['cloud', height + gap]]) {
     // Sample intact concrete on both sides of the joint, leaving out the

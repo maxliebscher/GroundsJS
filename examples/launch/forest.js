@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated the growth copy to pack the public float samples.
 import * as T from 'three'
 import {createSurfaces} from '../../src/surfaces.js'
 import {createGrounds} from '../../src/height.js'
@@ -14,7 +13,6 @@ import {bendGLSL} from './road-height.js'
 import {cue,ease,fps,impacts,shotAt} from '../../tools/story.mjs'
 import {contactGLSL,shadowGLSL} from './relief.js'
 
-// Changed the moss to distribute a load through the neighbouring stems.
 // Keep tread detail in the fibre colour, out of the coarse cushion mesh.
 export const groveStyle={coverThreshold:.54,dapple:.83,shade:.964,frondHeight:.0067}
 const steps=impacts.filter(m=>m.kind==='shoe'&&shotAt(m.frame).name==='grove')

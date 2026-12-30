@@ -20,5 +20,9 @@ void slabsSurface(vec2 p, inout Surface s){ slabsRelief(p, s); vec2 l; vec4 h = 
   vec3 a = gTex(p*.21 + h.xy*5., .21), b = gTex(mat2(.8,.6,-.6,.8)*p*.83 + h.zw*3., .83), k = gTex(mat2(.8,.6,-.6,.8)*p*4.91+a.rb*.24,4.91), v = gTex(p*17.3+b.rb*.33,17.3); vec3 c = mix(vec3(.37,.36,.34), vec3(.50,.49,.47), h.w)*(.86 + .28*a.r)*(.92 + .16*b.g);
   c = mix(c, c*vec3(.92,.84,.70), smoothstep(.55, .80, b.r)*.6); c *= 1. + (k.r - .5)*.22*near; float pit = smoothstep(.62, .82, v.g*.7 + k.g*.3)*smoothstep(.45, .7, a.b)*near; c *= 1. - .35*pit;
   c *= 1. - .28*gWear*smoothstep(.35, .75, a.g); s.rough = mix(.82, .46, gWear*(1. - pit)) + (b.b - .5)*.12; s.slope += (k.rb - .5)*.10*near*(1. - .6*gWear);
-  c = mix(c, vec3(.115,.100,.078)*(.7 + .6*k.b), j); s.rough = mix(s.rough, 1., j); s.colour = c; s.pores = .55; }`
+  c = mix(c, vec3(.115,.100,.078)*(.7 + .6*k.b), j); s.rough = mix(s.rough, 1., j); s.colour = c; s.pores = .55;
+#if defined(SUN_JOINTS) && LEVEL == 1
+  s.lit=jointLight(j,s.lit);
+#endif
+}`
 }

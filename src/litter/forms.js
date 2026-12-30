@@ -3,14 +3,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified for detailed leaf margins and adjustable sampling along bent stalks.
 import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { broadleaf, cutEdge, species } from './leaves.js'
+import { shingle } from './shingle.js'
 
 export function spineBend(t,variant,wood){
-  const amplitude=wood?.025+.021*variant:.036
+  const amplitude=wood?.019+.011*variant:.036
   // A local kink where a side shoot broke off, shared with settling.
   const scar=.26+.19*variant
   // Ease into the break along a short stretch of compressed wood.
   const u=Math.max(0,1-Math.abs(t-scar)*4.5)
-  const kink=wood?.047*u*u*(3-2*u):0
+  const kink=wood?.026*u*u*(3-2*u):0
   return kink+amplitude*Math.sin((5+variant*2.7)*t+variant)*Math.sin(Math.PI*t)
 }
 
@@ -23,14 +25,17 @@ export function strawBend(t,variant){
 
 // Both the mesh and the settling pass use this fork centre line.
 export function forkAt(i,variant,wood,far=false){
-  const t=.14+i*.7/(wood?variant:far?6:10)+(wood?0:.026*Math.sin(i*7.7+variant))
-  const reach=.16+.055*Math.sin(i*12+variant)
+  const t=wood?.22+.12*Math.sin(variant*5)+i*.45:.14+i*.7/(far?6:10)+.026*Math.sin(i*7.7+variant)
+  const reach=.16+.055*Math.sin(i*12+variant)+(wood?.043*i:0)
   const spread=(i%2?1:-1)*(.18-.011*i+.037*Math.sin(4*i+variant))
   return {t,reach,spread}
 }
 
 // Unit length along X. Each sweep closes around a cross section in YZ.
 export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
+  const level = far === 2 ? 2 : +far
+  const leaf = species.indexOf(kind === 'leaf' ? 'maple' : kind === 'lime' ? 'birch' : kind)
+  if (kind === 'maple') kind = 'leaf'
   // A second family shares the same vein axes but loses different
   // sectors of the margin, including one almost missing lateral lobe.
   const damaged=kind==='leaf' && variant>=3
@@ -72,8 +77,9 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
   const bendAt=t=>kind==='straw'?strawBend(t,variant):spineBend(t,variant,kind==='wood')
   function stick(x,z,dx,dz,r,h=0) {
     const length = Math.hypot(dx,dz)
-    sweep(far?(kind==='wood'?5:shaftSteps):kind==='thuja'?4:kind==='wood'&&length===1?18:9,far?3:kind==='thuja'?4:7,(t,a)=>{
-      const radius=r*(1-(kind==='wood'?.26+.18*variant:.46)*t)*(1+.12*Math.sin(16*t+variant+3*a))
+    sweep(far?(kind==='wood'?(level===2?3:5):shaftSteps):kind==='thuja'?4:kind==='wood'&&length===1?18:9,far?3:kind==='thuja'?4:7,(t,a)=>{
+      const node=kind==='wood'?.19*Math.max(0,Math.cos(17*t+variant*3))**12:0
+      const radius=r*(1-(kind==='wood'?.26+.18*variant:.46)*t)*(1+node+.12*Math.sin(16*t+variant+3*a))
       // Water abrades one face and exposes a pale strip of sapwood.
       const wear=kind==='wood'?Math.max(0,Math.cos(a+.68*Math.sin(7*t)+variant))**4
         *Math.sin(Math.PI*t)**.7:0
@@ -121,11 +127,26 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
         const t=.23+.12*variant+.29*s
         const w=r*(1-(.26+.18*variant)*t)
         const edge=Math.sin(a)
-        const lift=w*(.93+s*s*(.61+.28*variant))
-        const rip=.016*edge*Math.sin(s*9+variant)*s
+        const lift=w*(.79+s*s*(1.17+.28*variant)+.135*Math.sin(16*s+variant))
+        const rip=.033*edge*Math.sin(s*12+variant)*s
         return [t-.5+rip,r+lift+r*.5*Math.sin(7*t)+.06*w*Math.cos(a),
-          bendAt(t)+w*(.44*edge+.23*Math.sin(s*6+variant)),1.24+.52*s-.41*Math.cos(a)]
+          bendAt(t)+w*((.53-.28*s)*edge+.39*Math.sin(s*8+variant)),1.26+.73*s-.46*Math.cos(a)]
       })
+    }
+    if (kind==='wood' && length===1 && level<2) {
+      // The dry edges lift in short, staggered scales. Keep the larger
+      // flakes in the middle mesh to preserve the outline along the light.
+      for (let j=0; j<(far?1:3); j++) {
+        const angle=(j%2?1:-1)*(.51+.31*j+.18*variant)
+        sweep(far?2:5,far?3:4,(s,a)=>{
+          const t=.14+j*.26+.045*variant+.135*s
+          const radius=r*(1-(.26+.18*variant)*t)
+          const b=angle+(.28-.14*s)*Math.sin(a)+.21*Math.sin(18*t)
+          const raised=radius*(.86+.44*s*s+.1*Math.cos(a))
+          return [t-.5+.012*Math.sin(4*b)*s, r+.5*r*Math.sin(7*t)+raised*Math.cos(b),
+            bendAt(t)+raised*Math.sin(b),.8+.41*s+.14*Math.cos(a)]
+        })
+      }
     }
     if(!far && length===1 && (kind==='wood'||kind==='straw') && variant!==0){
       // Split fibres start inside the butt and fan out beyond the break.
@@ -142,17 +163,22 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
       }
     }
   }
-  if(kind==='leaf'){
+  if (kind === 'pebble' || kind === 'stone') {
+    shingle(kind === 'pebble', level, variant, pos, rgb, grainUV, indices)
+  } else if (!sheet && leaf >= 0 && kind !== 'leaf') {
+    broadleaf(species[leaf], level, variant, pos, rgb, grainUV, indices)
+  } else if(kind==='leaf'){
     // Five pointed lobes with smaller teeth along each margin.
     // Half-outline sampled every six degrees from the long terminal
     // point to the basal sinus. Short basal lobes flank the stalk.
     const margin=[.81,.63,.61,.66,.48,.51,.37,.34,.47,.54,.52,.67,.53,.45,.48,.36,
       .26,.32,.4,.39,.45,.33,.31,.25,.24,.21,.17,.13,.09,.07,.058]
-    const count=far&&!sheet?30:60
-    const rings=far?2:6
+    const count=!sheet && level===2?20:far&&!sheet?30:60
+    const rings=level===2?1:far?2:5
     const centre=pos.length/3
     pos.push(-.16,.008,0)
     if(sheet) grainUV.push(0,0)
+    else grainUV.push(.35,.5)
     rgb.push(.85,.76,.58)
     const rim=centre+rings
     if(!far||sheet) printRim=Array.from({length:count},(_,i)=>rim+i*rings)
@@ -200,6 +226,7 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
         const spread=sheet?.78+.22*pinch:pinch
         pos.push(x*spread-.16,.008+curl+.069*rimTurn+.011*t*(2*lobe-1),z*spread)
         if(sheet) grainUV.push(t,z*spread)
+        else grainUV.push(.35+.72*x,.5+.72*z)
         const c=.79+.46*lobe+.12*Math.sin(a*7+t*4)-.11*t
         rgb.push(c,c,c)
         if(i){
@@ -209,17 +236,24 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
         }
       }
     }
-    if(!far){
+    if(!far && !sheet){
+      const outline = printRim.slice()
+      cutEdge(pos, rgb, grainUV, indices, outline, outline.map(i => i - 1), .0021)
+    }
+    if(!far && sheet){
       for(let i=0;i<=count;i++){
         const a=rim+i*rings, b=pos.length/3
         pos.push(pos[3*a],pos[3*a+1]-.004,pos[3*a+2])
         rgb.push(.34,.26,.17)
         if(i) indices.push(a-rings,a,b,b,b-1,a-rings)
       }
+    }
+    if(level<2 && (!sheet || !far)){
       // The dry stalk thickens at its torn heel and bows back to
       // the petiole junction. Keep its span identical to settling.
       const span=.48+.045*variant
-      sweep(10,6,(t,b)=>{
+      sweep(far?3:10,far?3:6,(t,b)=>{
+        if (!sheet) grainUV.push(.35,.5)
         const w=.007+.009*(1-t)**7+.004*t**3
         return [-.16-span*(1-t),.009+.037*Math.sin(t*Math.PI)+w*Math.cos(b),
           (.028-.034*variant)*Math.sin(t*Math.PI)+w*Math.sin(b),.58+.52*t+.17*Math.cos(b)]
@@ -229,7 +263,7 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
     // A pinched cross section follows the rib. Its two faces meet at
     // the teeth and turn upward independently on each side.
     const oak=kind==='oak',lime=kind==='lime'
-    const steps=sheet?20:far?10:36
+    const steps=20
     if(sheet) printRim=Array.from({length:steps*2},(_,i)=>i<steps?i*5+4:(2*steps-i)*5)
     sweep(steps,sheet?8:far?4:10,(t,a)=>{
       const u=Math.sin(a),s=Math.sign(u)
@@ -265,18 +299,22 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
       stick(-.5-stalk,0,stalk,0,.011,.004)
     }
   } else if(kind==='crumb'){
-    // Brittle scraps retain one pointed tip or a curled broken edge.
-    for(let i=0;i<(far?2:7);i++){
-      const phase=i*2.4+variant
-      const u=Math.cos(phase),v=Math.sin(phase)
-      const reach=.055+.19*Math.sin(7*phase)**2
-      sweep(far?1:3,3,(t,a)=>{
-        const x=reach*(t-.5)
-        const z=reach*(.42-.29*t)*Math.sin(a)
-        return [.37*u+x*v-z*u,.016+.014*Math.cos(a)+z*z*5,
-          .32*Math.sin(phase*3)+x*u+z*v,.68+.28*Math.sin(i)+.33*t]
-      })
-    }
+    // A curled scale, a ripped blade and a tiny bark splinter. Keep a
+    // continuous lower seam instead of a spray of unrelated triangles.
+    const leaf = variant === 0, bud = variant === 1
+    const w = leaf ? .137 : bud ? .084 : .031
+    const length = leaf ? .49 : bud ? .33 : .54
+    sweep(far ? 3 : 7, far ? 4 : 7, (t,a) => {
+      const curve = Math.sin(t*Math.PI), side = Math.sin(a)
+      const tear = leaf && side > 0 ? Math.max(0,1-7*Math.abs(t-.43)) : 0
+      const taper = leaf ? .34+.68*curve-.49*tear : bud ? .09+.88*curve*(1.21-.48*t) : .93-.34*t
+      const z = side*w*taper
+      const rise = leaf ? .009 + .035*side*side : bud ? .026*curve+.024*side*side : .022
+      const y = rise + (leaf ? .004 : .021)*Math.cos(a)*taper + .018*t*t
+      const tip = leaf ? .038*side*Math.sin(9*t+2*side) : .005*side
+      const c = (.48+.37*curve+.22*Math.cos(a))*(1-.37*tear)
+      return [length*(t-.5)+tip, y, z + .036*curve, c]
+    })
   } else if(kind==='petal' && variant===0){
     // Torn corolla fragments collect in small tangles below whole cups.
     for(let i=0;i<(far?4:12);i++){
@@ -467,7 +505,7 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
       return [t-.5,.31+w*Math.cos(a),w*Math.sin(a),.8+.32*Math.sin(t*49+j*3)]
     })
   } else {
-    const radius={wood:.019,needle:.012,thuja:.021,chip:.14,straw:.009}[kind]
+    const radius={wood:.024,needle:.012,thuja:.021,chip:.14,straw:.009}[kind]
     stick(-.5,0,1,0,radius)
     if(kind==='straw'){
       // Folded blades are still joined at the node of a collapsed stalk.
@@ -589,8 +627,8 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
   }
   const geo=new BufferGeometry()
   if(printRim) geo.userData.printRim=printRim
-  if(kind==='wood'||sheet) geo.setAttribute('uv',new Float32BufferAttribute(grainUV,2))
-  geo.setAttribute('blade',new Float32BufferAttribute(new Float32Array(pos.length/3).fill(kind==='leaf'?3+variant/8:kind==='wood'?6:kind==='cone'?5:kind==='seed'||kind==='petal'||kind==='crumb'||kind==='husk'?4:+(['rot','oak','lime','beech'].includes(kind))),1))
+  if(grainUV.length) geo.setAttribute('uv',new Float32BufferAttribute(grainUV,2))
+  geo.setAttribute('blade',new Float32BufferAttribute(new Float32Array(pos.length/3).fill(!sheet&&leaf>=0?7+leaf:kind==='stone'?13:kind==='pebble'?14:kind==='leaf'?3+variant/8:kind==='wood'?6:kind==='cone'?5:kind==='seed'||kind==='petal'||kind==='crumb'||kind==='husk'?4:+(['rot','oak','lime','beech'].includes(kind))),1))
   geo.setAttribute('position',new Float32BufferAttribute(pos,3))
   geo.setAttribute('color',new Float32BufferAttribute(rgb,3))
   geo.setIndex(indices)

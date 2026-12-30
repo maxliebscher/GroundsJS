@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for local fragment grades and low, flowerless rosettes.
 import {
   BufferAttribute,
   BufferGeometry,
@@ -21,6 +20,15 @@ import { LAWN_HEIGHT } from './mesh.js'
 const STONES = [0xc9bda6, 0xc0ae8d, 0xb59f7c, 0xaea690, 0xd6cfbf, 0x8f8776],
   UP = new Vector3(0, 1, 0)
 
+// Both the depth pass and the washed sides use the same local planes.
+export const flatGrit = 'vec4 grit=texture2D(gMineral,gritPoint.xz*4.3);'
+export const clodProjection = `
+          vec3 area=cross(dFdx(gritPoint),dFdy(gritPoint));
+          vec3 weights=area*area/max(dot(area,area),1.e-24);
+          vec3 site=gritPoint*4.3;
+          vec4 grit=texture2D(gMineral,site.zy)*weights.x+
+            texture2D(gMineral,site.xz)*weights.y+texture2D(gMineral,site.xy)*weights.z;`
+
 // Ground depth replaces this gradient with a differentiated crust height.
 export const clodNormal = `vec2 bump=crumbs.gb+grit.gb-1.;
         vec3 grainNormal=gritX*bump.x+gritZ*bump.y;
@@ -28,21 +36,23 @@ export const clodNormal = `vec2 bump=crumbs.gb+grit.gb-1.;
         normal=normalize(normal+grainNormal*.83*step(1.5,pieceKind));`
 
 /** Bodies of the loose stones. Cell, position and radius match the shadows drawn in the ground. */
-export function createStones({ at, path, loose, centre, size }) {
+export function createStones({ at, path, loose, centre, size, wetness }) {
   const list = []
   for (let j = Math.floor((centre[1] - size[1] / 2) / CELL); j <= (centre[1] + size[1] / 2) / CELL; j++)
     for (let i = Math.floor((centre[0] - size[0] / 2) / CELL); i <= (centre[0] + size[0] / 2) / CELL; i++) {
       const s = stone(i, j, loose((i + 0.5) * CELL, (j + 0.5) * CELL))
       if (s[2] && path(s[0], s[1])) list.push(s)
     }
+  // Finish host callbacks before allocating the batch's GPU resources.
+  for (const point of list) point[4] = at(point[0], point[1])
   const material = new MeshStandardMaterial({ roughness: 0.95, flatShading: true }),
     mesh = new InstancedMesh(new IcosahedronGeometry(1, 1), material, list.length),
     m = new Matrix4(),
     q = new Quaternion(),
     c = new Color()
-  list.forEach(([x, z, r, h], i) => {
+  list.forEach(([x, z, r, h, y], i) => {
     m.compose(
-      new Vector3(x, at(x, z) + r * 0.25, z),
+      new Vector3(x, y + r * 0.25, z),
       q.setFromAxisAngle(UP, h * 40),
       new Vector3(r, r * 0.62, r * (0.7 + 0.3 * h)),
     )
@@ -51,6 +61,23 @@ export function createStones({ at, path, loose, centre, size }) {
   })
   mesh.receiveShadow = true
   mesh.name = 'grounds-stones'
+  mesh.userData.fullCount = mesh.count
+  if (wetness !== undefined) {
+    // The projected shadows in gravel() fade from five to seven metres.
+    // Let the same stones recede into the filtered bed over that range.
+    material.customProgramCacheKey = () => 'grounds-loose-gravel'
+    material.onBeforeCompile = shader => {
+      shader.uniforms.gritWetness = wetness ?? { value: 0 }
+      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
+        float distanceToStone=length((modelViewMatrix*instanceMatrix[3]).xyz);
+        transformed*=1.-smoothstep(5.,7.,distanceToStone);
+        #include <project_vertex>`)
+      shader.fragmentShader = 'uniform float gritWetness;\n' + shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        diffuseColor.rgb*=1.-.33*smoothstep(.03,.43,gritWetness);
+        roughnessFactor-=.52*smoothstep(.47,.86,gritWetness);`)
+    }
+  }
   mesh.computeBoundingSphere()
   return {
     group: mesh,
@@ -135,8 +162,30 @@ function shard(seed) {
   }
   return g
 }
+// Test the river sites in layer space, then rotate the crowns back into
+// the same patch frame as the mesh. Infill centres can lie across a seam.
+function riverPieces(k,centre,size,kind,list){
+  const {cos:c,sin:s,scale}=k.frame ?? {cos:1,sin:0,scale:1}
+  const pitch=k.cell*scale, point={}
+  // Avoid enumerating sub-texel cells on a heavily downscaled layer.
+  if(scale<1 && pitch<2*k.frame.sample)return
+  const x0=centre[0]*c+centre[1]*s, z0=centre[1]*c-centre[0]*s
+  const w=(size[0]*Math.abs(c)+size[1]*Math.abs(s))*.5
+  const h=(size[1]*Math.abs(c)+size[0]*Math.abs(s))*.5
+  for(let j=Math.floor((z0-h)/pitch);j<=Math.floor((z0+h)/pitch)+1;j++)
+    for(let i=Math.floor((x0-w)/pitch);i<=Math.floor((x0+w)/pitch)+1;i++)
+      for(let t=0;t<2;t++){
+        const site=k.site(i,j,t,point)
+        const x=(site.x*c-site.z*s)*pitch, z=(site.z*c+site.x*s)*pitch
+        if(!site.radius || kind(x,z)!==k)continue
+        const e=hash4(i,j,128+t)
+        e[1]=site.h[3]
+        list.push([x,z,site.radius*pitch*.984,e,k])
+      }
+}
+
 /** Loose clods of dug soil. `kind(x, z)` returns the entry of `kinds` that applies at a point, or null. */
-export function createClods({ at, normal, kind, kinds, centre, size, mineral }) {
+export function createClods({ at, normal, kind, kinds, centre, size, mineral, wetness }) {
   const seeds = [1, 2, 3, 4, 5, 6]
   const shapes = kinds.some((k) => !k.round && !k.shard && !k.soil)
     ? seeds.map((k) => {
@@ -173,8 +222,14 @@ export function createClods({ at, normal, kind, kinds, centre, size, mineral }) 
   if (kinds.some((k) => k.round)) {
     const g = new IcosahedronGeometry(1, 1)
     const p = g.attributes.position
-    for (let i = 0; i < p.count; i++)
-      p.setXYZ(i, p.getX(i) * (1 + 0.12 * p.getZ(i)), p.getY(i) * 0.68, p.getZ(i) * 0.83)
+    for (let i = 0; i < p.count; i++) {
+      const x=p.getX(i), y=p.getY(i), z=p.getZ(i)
+      // Worn flat on one side, with a rounder leading end. Keep the
+      // widest projection inside the circle reserved during packing.
+      const u=x*(1+.11*z), v=.83*z*(.96-.19*x)
+      const limit=Math.max(1,Math.hypot(u,v*1.135))
+      p.setXYZ(i, u/limit, .68*y+.13*x*y-.14*x*z, v/limit)
+    }
     const normal = g.attributes.normal
     const direction = new Vector3()
     for (let i = 0; i < p.count; i++) {
@@ -184,30 +239,21 @@ export function createClods({ at, normal, kind, kinds, centre, size, mineral }) 
     shapes.push(g)
   }
   const lists = shapes.map(() => [])
-  for (const k of new Set(kinds))
+  for (const k of new Set(kinds)) {
+    if (k.round) {
+      riverPieces(k,centre,size,kind,lists[rounded])
+      continue
+    }
     for (
       let j = Math.floor((centre[1] - size[1] / 2) / k.cell);
-      j <= (centre[1] + size[1] / 2) / k.cell + (k.round ? 1 : 0);
+      j <= (centre[1] + size[1] / 2) / k.cell;
       j++
     )
       for (
         let i = Math.floor((centre[0] - size[0] / 2) / k.cell);
-        i <= (centre[0] + size[0] / 2) / k.cell + (k.round ? 1 : 0);
+        i <= (centre[0] + size[0] / 2) / k.cell;
         i++
       ) {
-        if (k.round) {
-          for (let t = 0; t < 2; t++) {
-            const site = k.site(i, j, t)
-            const x = site.x * k.cell,
-              z = site.z * k.cell
-            if (!site.radius || kind(x, z) !== k) continue
-            const e = hash4(i, j, 128 + t)
-            e[1] = site.h[3]
-            // Leave room for the asymmetric template and its widest stretch.
-            lists[rounded].push([x, z, site.radius * k.cell * 0.96, e, k])
-          }
-          continue
-        }
         const h = hash4(i, j, 127)
         const x = (i + h[0]) * k.cell,
           z = (j + h[1]) * k.cell
@@ -222,6 +268,7 @@ export function createClods({ at, normal, kind, kinds, centre, size, mineral }) 
             (r > (k.broken ? 0.029 : 0.012) && !k.angular && (!k.soil || r > 0.048) ? 3 : 0)
         ].push([x, z, r, e, piece])
       }
+  }
   const group = new Group(),
     material = new MeshStandardMaterial({ roughness: 1 }),
     m = new Matrix4(),
@@ -247,6 +294,7 @@ export function createClods({ at, normal, kind, kinds, centre, size, mineral }) 
     material.onBeforeCompile = (shader) => {
       const basis = soil ? 'varying vec3 gritX, gritZ;\n' : ''
       shader.uniforms.gMineral = mineral
+      if (river) shader.uniforms.gritWetness = wetness ?? { value: 0 }
       shader.vertexShader =
         basis +
         (river || soil ? 'attribute float fragmentKind;' : '') +
@@ -259,25 +307,36 @@ export function createClods({ at, normal, kind, kinds, centre, size, mineral }) 
             (soil ? 'gritX=normalize(modelViewMatrix[0].xyz); gritZ=normalize(modelViewMatrix[2].xyz);' : ''),
         )
       shader.fragmentShader =
-        basis +
+        (river ? 'uniform float gritWetness;\n' : '') + basis +
         'uniform sampler2D gMineral; varying vec3 gritPoint; varying float crust; varying float pieceKind;\n' +
         shader.fragmentShader.replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-        vec4 grit=texture2D(gMineral,gritPoint.xz*4.3);
+        ${river ? clodProjection : flatGrit}
         diffuseColor.rgb*=(.36+1.16*grit.r)*(.45+.63*smoothstep(-.23,.57,crust));
         ${
           river
-            ? `// Blend three projections so colonies wrap the steep sides as well as the crown.
-          vec3 w=abs(normalize(cross(dFdx(gritPoint),dFdy(gritPoint))));
-          w*=w;
+            ? `// Strata pass through the worn rock, including the side walls.
           vec3 q=gritPoint*.61;
-          float colony=dot(w,vec3(texture2D(gMineral,q.zy).r,texture2D(gMineral,q.xz).r,texture2D(gMineral,q.xy).r));
-          float mottling=smoothstep(.625,.716,colony*.87+grit.r*.13)*(1.-step(.5,abs(pieceKind-1.)));
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.39,.403,.306)*(.51+grit.g),mottling*.76);`
+          float colony=dot(weights,vec3(texture2D(gMineral,q.zy).r,texture2D(gMineral,q.xz).r,texture2D(gMineral,q.xy).r));
+          float crown=1.-step(.5,abs(pieceKind-1.));
+          float mottling=smoothstep(.625,.716,colony*.87+grit.r*.13)*crown;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.39,.403,.306)*(.51+grit.g),mottling*.43);
+          float seam=dot(gritPoint,vec3(39.,53.,28.))+1.63*sin(13.*gritPoint.x+6.*gritPoint.z);
+          float quartz=(1.-smoothstep(.043,.13,abs(sin(seam))+.051*(grit.g-.5)))*crown;
+          diffuseColor.rgb+=quartz*vec3(.057,.054,.049)*(.18+colony);
+          float soak=smoothstep(.03,.43,gritWetness);
+          diffuseColor.rgb*=1.-.33*soak*crown;`
             : ''
         }
         ${soil ? 'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.224,.184,.16),smoothstep(.16,.76,crust+.89*(grit.r-.5))*.37*step(1.5,pieceKind));' : ''}`,
+        )
+      if (river)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          float coat=smoothstep(.47,.86,gritWetness+.055*(colony-.5));
+          roughnessFactor=mix(roughnessFactor,.63+.15*(grit.g-.5)-.38*coat,crown);`,
         )
       if (soil)
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -310,7 +369,7 @@ export function createClods({ at, normal, kind, kinds, centre, size, mineral }) 
       list.forEach(([x, z, r, e, k], i) => {
         if (k.round) n.copy(UP)
         else n.set(...normal(x, z))
-        q.setFromUnitVectors(UP, n).multiply(turn.setFromAxisAngle(UP, e[1] * 6.283))
+        q.setFromUnitVectors(UP, n).multiply(turn.setFromAxisAngle(UP, e[1] * 6.283 - (k.frame?.angle ?? 0)))
         m.compose(
           new Vector3(x, at(x, z) + r * (k.sink ?? (k.round ? -0.115 : 0.12)), z),
           q,
@@ -326,7 +385,7 @@ export function createClods({ at, normal, kind, kinds, centre, size, mineral }) 
           (k.palette
             ? c.setHex(k.palette[Math.floor(e[1] * k.palette.length)])
             : c.setRGB(0.118, 0.083, 0.054)
-          ).multiplyScalar(k.shard ? 0.84 + 0.2 * e[2] : k.soil ? 0.77 + 0.58 * e[2] : 0.75 + 1.05 * e[2] * e[2]),
+          ).multiplyScalar(k.round ? .83+.38*e[2] : k.shard ? 0.84 + 0.2 * e[2] : k.soil ? 0.77 + 0.58 * e[2] : 0.75 + 1.05 * e[2] * e[2]),
         )
       })
       mesh.castShadow = s === rounded || s > 2 || list.some((item) => item[4].angular || item[4].broken)
@@ -424,10 +483,7 @@ export function plantGeometry(leaves = 13, flowers = 6) {
 
 /** Bedding plants on a staggered grid inside each bed. */
 export function createPlants({ at, bed, rise, colours, spacing = 0.15, centre, size, uniforms }) {
-  const group = new Group(),
-    material = new MeshStandardMaterial({ side: DoubleSide, roughness: 0.7 }),
-    geometry = plantGeometry(),
-    spots = []
+  const group = new Group(), spots = []
   group.name = 'grounds-plants'
   for (let j = 0; j < size[1] / spacing; j++)
     for (let i = 0; i < size[0] / spacing; i++) {
@@ -437,6 +493,9 @@ export function createPlants({ at, bed, rise, colours, spacing = 0.15, centre, s
         d = bed(x, z)
       if (d < -0.07) spots.push([x, z, d, h])
     }
+  for (const point of spots) point[4] = at(point[0], point[1])
+  const material = new MeshStandardMaterial({ side: DoubleSide, roughness: 0.7 })
+  const geometry = plantGeometry()
   material.customProgramCacheKey = () => 'grounds-plants'
   material.onBeforeCompile = (s) => {
     s.uniforms.gTime = uniforms.gTime
@@ -457,11 +516,11 @@ export function createPlants({ at, bed, rise, colours, spacing = 0.15, centre, s
     m = new Matrix4(),
     q = new Quaternion(),
     c = new Color()
-  spots.forEach(([x, z, d, h], i) => {
+  spots.forEach(([x, z, d, h, y], i) => {
     const k = 0.85 + 0.3 * h[2],
       ring = Math.min(colours.length - 1, Math.floor(-d / 0.45))
     m.compose(
-      new Vector3(x, at(x, z) + LAWN_HEIGHT + rise(d) - 0.012, z),
+      new Vector3(x, y + LAWN_HEIGHT + rise(d) - 0.012, z),
       q.setFromAxisAngle(UP, h[3] * 6.283),
       new Vector3(k, k, k),
     )

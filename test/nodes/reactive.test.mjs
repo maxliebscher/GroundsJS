@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to check the packed near-bed decoder and zero-distance lighting.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FloatType, RenderTarget } from 'three/webgpu'
@@ -194,4 +193,18 @@ test('moving beds preserve packed samples, tyre travel, history and crust', () =
       }
     } finally { a.dispose(); b.dispose() }
   }
+})
+
+test('directional edge feathering never erases a point or spot shadow', () => {
+  const ground = nodes.createReactiveGround({ resolution: 128, light: 'scene' })
+  const sun = new DirectionalLight(), point = new PointLight(), spot = new SpotLight()
+  sun.castShadow = point.castShadow = spot.castShadow = true
+  try {
+    for (const backend of ['webgl', 'webgpu']) {
+      const hasFeather = sceneLights => build(ground.mesh, backend, null, true, null, { sceneLights }).fragment.includes('0.396')
+      assert.equal(hasFeather([sun]), true)
+      assert.equal(hasFeather([sun, point]), false)
+      assert.equal(hasFeather([sun, spot]), false)
+    }
+  } finally { ground.dispose() }
 })

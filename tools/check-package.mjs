@@ -1,5 +1,7 @@
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 // Build the published files as a consumer would. Run with npm run check:package.
-// Added checks for bundled asset URLs and CDN entry points.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -45,8 +47,48 @@ async function verify(dir) {
     if (path.includes('*')) continue
     const entry = await tool('groundsjs' + path.slice(1))
     assert.ok(Object.keys(entry).length, 'empty entry ' + path)
-    if (path === '.' || path === './nodes') assert.equal(typeof entry.readField, 'function')
+    if (path === '.' || path === './nodes') {
+      assert.equal(typeof entry.readField, 'function')
+      assert.equal(typeof entry.reliefGLSL, 'function')
+      const cover = entry.createSnowSurface({ resolution: 64, facets: 0 })
+      try { assert.equal(cover.map.image.width, 64) } finally { cover.dispose() }
+    }
   }
+  // Resolve the comparison modules as a consumer of the installed tarball.
+  // Only the checkout needs the harness. No renderer or device is started.
+  const examples = new URL('../examples/compare-nodes/', import.meta.url)
+  for (const file of ['cases.js', 'living.js', 'litter.js', 'benchmark.js', 'metrics.js', 'grain.js', 'gpu-timer.js', 'compilation.js'])
+    await copyFile(new URL(file, examples), join(dir, file))
+  const { cases } = await import(pathToFileURL(join(dir, 'cases.js')))
+  const { livingShots, shotList } = await import(pathToFileURL(join(dir, 'living.js')))
+  const { litterList } = await import(pathToFileURL(join(dir, 'litter.js')))
+  const litter = litterList()
+  assert.equal(litter.length, 18)
+  assert.equal(new Set(litter.map(c => c.id + '-' + c.view)).size, litter.length)
+  const extra = shotList()
+  assert.equal(cases.length, 125)
+  assert.equal(new Set(cases.map(c => c.id)).size, cases.length)
+  const light = extra.filter(shot => shot.id === 'snow-light')
+  assert.deepEqual(light.map(s => s.view), ['Walk', 'Close', 'Far'])
+  const details = extra.filter(shot => ['moss-depth', 'rail-turn', 'root-contact'].includes(shot.id))
+  assert.deepEqual(details.map(s => s.view), ['Close', 'Close', 'Close'])
+  assert.equal(extra.length - light.length - details.length, 134)
+  assert.equal(new Set(extra.map(c => c.id + '-' + c.view)).size, extra.length)
+  for (const pkgName of ['groundsjs', 'groundsjs/nodes']) {
+    const api = await tool(pkgName)
+    assert.deepEqual(cases.filter(c => c.group === 'surface').map(c => c.name), api.surfaceNames())
+    for (const shot of livingShots) if (typeof shot.name === 'string') assert.ok(api.getSurface(shot.name))
+    const bed = api.createLitter({ bedType: 'forest', layers: ['slabs'], size: [.5,.5], density: 80,
+      species: ['birch', 'hornbeam'], decay: .61, deposit: () => 1 })
+    try {
+      bed.setWetness(1)
+      bed.update({ position: { x: 0, y: 2, z: 0 } })
+      const pieces = bed.group.children.filter(child => child.isLOD)
+      assert.ok(pieces.length && pieces.every(tile => tile.levels.length === 3))
+    } finally { bed.dispose() }
+  }
+  console.log('Packaged surface catalogue:', cases.length, 'standard comparisons +', extra.length,
+    'material comparisons +', litter.length, 'litter comparisons per backend')
   const { default: webpack } = await tool('webpack')
   async function bundleWebpack(entry, output, config) {
     const compiler = webpack({

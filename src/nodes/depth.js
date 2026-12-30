@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to precompile visible relief and preserve scalar clod attributes.
 import { Float32BufferAttribute } from 'three'
 import { attachDepth } from '../depth/index.js'
 import { ownerOf } from '../ownership.js'

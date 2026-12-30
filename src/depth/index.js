@@ -1,12 +1,12 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed terrain sampling and static scatter uploads to preserve depth-map data.
 import { DataTexture, DataUtils, FloatType, HalfFloatType, LinearFilter, MeshDepthMaterial, RGBADepthPacking, PlaneGeometry, RGBAFormat, Vector3 } from 'three'
 import { LINEAR_FIELD } from '../shading.js'
-import { clodNormal } from '../scatter.js'
+import { clodNormal, clodProjection, flatGrit } from '../scatter.js'
 import { surfaceDetails } from '../surfaces.js'
 import { ownerOf } from '../ownership.js'
+import { qualitySettings } from '../quality.js'
 import { terrainSky, scatterSky } from './horizon.js'
 import { fracture } from './fracture.js'
 import { jointSprigs } from './sprigs.js'
@@ -104,7 +104,11 @@ void readDepth(vec2 p, vec3 V, float fp, inout Surface s){
         hit*=relief*fade;
         p+=ray*hit;
         vec4 clip=projectionMatrix*vec4(-vViewPosition+normalize(vViewPosition)*hit*length(modelViewMatrix[0].xyz)/max(.16,V.y),1.);
+#ifdef USE_REVERSED_DEPTH_BUFFER
+        gl_FragDepth=clip.z/clip.w;
+#else
         gl_FragDepth=.5+.5*clip.z/clip.w;
+#endif
         p=clamp(p,gBox.xy,gBox.xy+gBox.zw);
         t=levelsAt(p,fp);
         break;
@@ -140,26 +144,38 @@ void readDepth(vec2 p, vec3 V, float fp, inout Surface s){
   float corner=dot(max(vec2(0.),diagonals),vec2(.118))/e;
   occlusion=.61*occlusion+.47*cavity+.52*corner;
   float shade=0.;
+#if NUM_DIR_LIGHTS > 0
   for(int j=1;j<=dRaySteps/2;j++){
     float u=float(j*j)*.0025;
     float rise=heightAt(p+gSun.xz*u,levelsAt(p+gSun.xz*u,fp))-c.a-gSun.y*u;
     shade=max(shade,smoothstep(.0004,.001+.07*u,rise));
   }
+#endif
   float moisture=clamp(gWet+gI.g,0.,1.);
   float soaked=smoothstep(.15,.76,moisture);
+#ifndef LIVING_WET
   dFilm=fade*smoothstep(.38,.95,moisture-.12*s.pores+.11*wash.r);
+#endif
   float level=mix(-.029,-.002,smoothstep(.61,1.,moisture));
   level-=clamp(gWp.y-c.a*displaced(p),-.012,.028);
   level+=.014*(wash.g-.5);
   float water=max(0.,level-c.a);
   dPool=fade*soaked*smoothstep(.0,.003,water);
+#ifdef LIVING_WET
+  // Let the wetted bed own absorption. Applying the old pool tint here
+  // would feed already darkened pigment back into the pore calculation.
+  gPool=dPool*gLevel;
+#else
   c.rgb*=mix(vec3(1.),exp(-vec3(32.,21.,17.)*water),dPool);
   b.z=mix(b.z,.49,dFilm);
+#endif
   s.depth=mix(s.depth,c.a,fade);
   s.colour=mix(s.colour,c.rgb*(.82+.36*wash.b),fade);
   s.slope=mix(s.slope,.34*b.xy+.72*clamp(slope,-1.4,1.4),fade);
   s.rough=mix(s.rough,max(b.z,.42*t.y),fade);
+#ifndef LIVING_WET
   s.slope*=1.-.94*dPool;
+#endif
   // Blend a soft skylight floor into crevices instead of multiplying
   // the source AO, local horizon and direct visibility down to black.
   float sky=b.w/(1.+occlusion*1.32);
@@ -175,7 +191,13 @@ export function createGroundDepth(ground,options){
   return attachDepth(ground,options,mat=>mat)
 }
 
+function checkDepth(renderer) {
+  if (renderer?.capabilities?.logarithmicDepthBuffer)
+    throw new Error('GroundsJS: ground depth requires a non-logarithmic depth buffer')
+}
+
 export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareGeometry){
+  qualitySettings(quality)
   const n=quality==='high'?1024:quality==='medium'?768:512
   const mesh=ground.mesh, details=surfaceDetails.get(mesh), material=sourceOf(mesh.material)
   const owner=ownerOf(material)
@@ -188,7 +210,7 @@ export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareG
   // before submitting scatter. Leave at least 200k for bodies and shadows.
   const segments=Math.min(n/2,mesh.castShadow ? 256 : 384)
   const grid=new PlaneGeometry(2,2,segments,segments)
-  const pages=cache(ground,n,map,state), eye=new Vector3()
+  const pages=cache(ground,n,map,state,details), eye=new Vector3()
   const header='\n#define SPAN '+(n*.001).toFixed(5)+'\n'+common
   const uniforms={...pages.uniforms,dRaySteps:{value:12},dEye:{value:eye},dAltitude:{value:0},dTerrain:{value:map},dState:{value:state}}
   // One material may serve several batches. Keep its original shader hook.
@@ -232,9 +254,20 @@ export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareG
     const patch=mat.onBeforeCompile, oldKey=mat.customProgramCacheKey
     function shift(shader){
       Object.assign(shader.uniforms,uniforms)
-      shader.vertexShader=header+shader.vertexShader.replace('#include <project_vertex>',!stones?`
-        vec2 anchor=${blades?'root':'position'}.xz;
+      shader.vertexShader=header+shader.vertexShader.replace('#include <project_vertex>',blades?`
+        vec2 anchor=root.xz;
         transformed.y+=heightAt(anchor,levelsAt(anchor,0.))*displaced(anchor);
+        #include <project_vertex>`:!stones?`
+        // Shoots and flat deposits share both materials. Undo the
+        // instance scale and lean so the lift stays vertical in bed space.
+        #ifdef USE_INSTANCING
+        vec2 anchor=instanceMatrix[3].xz;
+        float lift=heightAt(anchor,levelsAt(anchor,0.))*displaced(anchor);
+        transformed+=inverse(mat3(instanceMatrix))*vec3(0.,lift,0.);
+        #else
+        vec2 anchor=position.xz;
+        transformed.y+=heightAt(anchor,levelsAt(anchor,0.))*displaced(anchor);
+        #endif
         #include <project_vertex>`:`
         vec2 anchor=instanceMatrix[3].xz;
         // Erode corners in object space, identically in the colour and depth passes.
@@ -310,12 +343,7 @@ export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareG
           diffuseColor.rgb*=1.+step(1.5,pieceKind)*(.79*(gritBed-.46)-.54*pore);
           roughnessFactor=mix(roughnessFactor,.64,dampFoot);
           `)
-        .replace('vec4 grit=texture2D(gMineral,gritPoint.xz*4.3);',`
-          vec3 area=cross(dFdx(gritPoint),dFdy(gritPoint));
-          vec3 weights=area*area/max(dot(area,area),1.e-24);
-          vec3 site=gritPoint*4.3;
-          vec4 grit=texture2D(gMineral,site.zy)*weights.x+
-            texture2D(gMineral,site.xz)*weights.y+texture2D(gMineral,site.xy)*weights.z;`)
+        .replace(flatGrit,clodProjection)
         .replace('#include <color_fragment>',`#include <color_fragment>
           float openSky=smoothstep(-.08,.46,bedClearance);
           diffuseColor.rgb*=mix(vec3(.29,.25,.21),vec3(1.),openSky);`)
@@ -332,13 +360,6 @@ export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareG
   let blades=details.blades
   if(blades) hook(blades,false,true)
   const sprigs=jointSprigs(ground,uniforms,header,vertex,n)
-  // Match the projected grain pitch to each layer. Mask values describe
-  // successive overlays, so later opaque layers also remove earlier sand.
-  let sandWeight='0.'
-  for(let i=0;i<ground.layers.length;i++){
-    const value=ground.layers[i].surface.step.kind==='sand'?'1.':'0.'
-    sandWeight=i ? `mix(${sandWeight},${value},mask[${i-1}])` : value
-  }
   const profileCode=profiles(ground.layers)
   // These built-ins use LEVEL 2 for an additional short-range parallax
   // and shadow march. The depth pass already traces the composite relief.
@@ -346,8 +367,12 @@ export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareG
   const traced=ground.layers.every(l=>
     ['slabs','cobbles','rammedEarth','sand','tilth'].includes(l.surface.name))
   const culling=mesh.frustumCulled
+  const sand = ground.layers.some(l => l.surface.step.kind === 'sand')
   let enabled=true, disposed=false
-  function compile(shader){
+  function compile(shader,renderer){
+    checkDepth(renderer)
+    // The visibility march already includes the openings in this material.
+    shader.fragmentShader=shader.fragmentShader.replace('#define LIVING_CAVITIES\n','')
     if(traced) {
       // As in the cache, an opaque upper mask replaces every lower
       // channel. Preserve the full stack for fractional coverage.
@@ -371,31 +396,9 @@ export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareG
       .replace('#include <begin_vertex>',`
         vec3 transformed=vec3(point.x,field.x+heightAt(point,levelsAt(point,0.))*displaced(point),point.y);
         vec4 groundState=textureLod(dState,terrainUv(point),0.);`)
-    if(ground.layers.some(l=>l.surface.step.kind==='sand')){
-      // Only replace the sand overlay. Other materials keep the host blend.
-      for(let i=1;i<ground.layers.length;i++){
-        if(ground.layers[i].surface.name!=='sand') continue
-        const start=shader.fragmentShader.indexOf('float m = mask['+(i-1)+'];')
-        if(start<0) continue
-        const blend=shader.fragmentShader.indexOf('float a = clamp((m +',start)
-        if(blend<0 || blend>shader.fragmentShader.indexOf('s.colour = mix(s.colour, t.colour',start)) continue
-        const end=shader.fragmentShader.indexOf(';',blend)
-        shader.fragmentShader=shader.fragmentShader.slice(0,blend)+
-          'float a = driftCover(p,m,s.depth,t)'+shader.fragmentShader.slice(end)
-      }
-      shader.fragmentShader=shader.fragmentShader.replaceAll('mineral(p,wx,wy,s);',`{
-        float fraction=${sandWeight};
-        Surface fine=s;
-        if(fraction>0.){
-          mineral(p*3.35,wx*3.35,wy*3.35,fine);
-          fine.slope=mix(s.slope,fine.slope,.44);
-          fine.colour=mix(s.colour,fine.colour,.61);
-        }
-        if(fraction<1.) mineral(p,wx,wy,s);
-        s.slope=mix(s.slope,fine.slope,fraction);
-        s.colour=mix(s.colour,fine.colour,fraction);
-        s.rough=mix(s.rough,fine.rough,fraction);
-      }`)
+    if(sand){
+      // The shared mixer owns drift coverage, including the legacy depth option.
+      shader.fragmentShader='#define GROUND_DEPTH\n'+shader.fragmentShader
     }
     shader.fragmentShader=header+shader.fragmentShader
       .replace('void main() {',fragment+profileCode+'\nvoid main() {')
@@ -411,7 +414,7 @@ export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareG
         s.colour*=.57+.43*terrainSample.a;`)
   }
   // Geometry-identical layers can have different depth-only finishes.
-  const suffix='-depth-'+n+'-'+traced+'-'+sandWeight+'-'+profileCode
+  const suffix='-depth-'+n+'-'+traced+'-'+sand+'-'+profileCode
   function setEnabled(on){
     if(disposed) return
     if(on && mesh.geometry!==grid) source=mesh.geometry
@@ -444,7 +447,10 @@ export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareG
   const api={
     setEnabled,
     invalidate:pages.invalidate,
-    prepare:pages.prepare,
+    prepare(renderer){
+      checkDepth(renderer)
+      return pages.prepare(renderer)
+    },
     update(renderer,camera){
       if(!enabled) return 0
       mesh.geometry=grid

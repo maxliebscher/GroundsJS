@@ -1,4 +1,6 @@
-// Updated thickness checks to use the public float samples.
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
@@ -304,4 +306,17 @@ test('public growth modes match the fixed studies and retain the stone carrier',
     assert.ok(Number.isFinite(ground.at(0, 0)))
     ground.dispose()
   }
+})
+
+test('dense moss stores only the prefix the nearest view can draw', async () => {
+  const { deposits }=await import('../src/weather.js')
+  const cover=deposits({moss:1},null,{sample:()=>1},[1,1],[.5,.5],()=>0,()=>0,'slabs')
+  try {
+    const m=cover.group.getObjectByName('grounds-moss')
+    cover.update(new Vector3(.5,.2,.5),8)
+    assert.equal(m.count,850)
+    assert.equal(m.instanceMatrix.count,m.count)
+    assert.equal(m.instanceColor.count,m.count)
+    assert.equal(m.userData.fullCount,m.count)
+  } finally { cover.dispose() }
 })

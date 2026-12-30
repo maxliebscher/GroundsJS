@@ -1,5 +1,8 @@
-// Updated the shared attenuation code to avoid pow(0, 0) at a light source.
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 import { Color, Matrix4, Vector3 } from 'three'
+import { checkSun } from './validation.js'
 
 // The shading frame supports rigid motion and a single positive scale.
 const warned = new WeakSet()
@@ -30,6 +33,22 @@ export function preferSun(light, key) {
   return light.isDirectionalLight && (!key || (light.castShadow && !key.castShadow))
 }
 
+function checkColour(value) {
+  if ((typeof value === 'number' && !Number.isFinite(value)) ||
+      (value?.isColor && (!Number.isFinite(value.r) || !Number.isFinite(value.g) || !Number.isFinite(value.b)))) {
+    throw new RangeError('Expected a finite light colour')
+  }
+  if (Array.isArray(value) && (value.length !== 3 || !Number.isFinite(value[0]) ||
+      !Number.isFinite(value[1]) || !Number.isFinite(value[2]))) {
+    throw new RangeError('Expected three finite linear colour components')
+  }
+}
+
+function lightColour(target, value) {
+  if (Array.isArray(value)) target.fromArray(value)
+  else target.set(value)
+}
+
 export function groundLighting(group, uniforms, mode, direction, direct, ambient) {
   if (mode !== undefined && mode !== 'daylight' && mode !== 'scene')
     throw new RangeError("light must be 'daylight' or 'scene'")
@@ -54,6 +73,9 @@ export function groundLighting(group, uniforms, mode, direction, direct, ambient
     sun.copy(world).transformDirection(inverse)
   }
   function setSun(dir, light, sky) {
+    if (dir) checkSun(dir)
+    checkColour(light)
+    checkColour(sky)
     manualDirection = !!dir
     world.copy(dir || daylight).normalize()
     orient()
@@ -63,8 +85,8 @@ export function groundLighting(group, uniforms, mode, direction, direct, ambient
       sunlight.setRGB(...direct)
       skylight.setRGB(...ambient)
     }
-    if (light !== undefined) { sunlight.set(light); manualSun = true }
-    if (sky !== undefined) { skylight.set(sky); manualSky = true }
+    if (light !== undefined) { lightColour(sunlight, light); manualSun = true }
+    if (sky !== undefined) { lightColour(skylight, sky); manualSky = true }
   }
   function towards(light) {
     return position.setFromMatrixPosition(light.matrixWorld)
@@ -133,6 +155,10 @@ export function groundLighting(group, uniforms, mode, direction, direct, ambient
 export const LIGHTS = /* glsl */`
 uniform vec3 groundSun, skylight, sunlight;
 uniform bool sceneActive;
+// At exact opposition the specular term vanishes.
+vec3 groundHalf(vec3 h) {
+  return h * inversesqrt(max(dot(h,h),1e-12));
+}
 vec3 groundEye(vec3 p) {
   float scale2 = dot(modelViewMatrix[0].xyz,modelViewMatrix[0].xyz);
   return normalize(-modelViewMatrix[3].xyz*mat3(modelViewMatrix)/scale2-p);

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to pass suspended silt to the clipped water material.
 import { basinWater } from './water.js'
 import { wheelMap } from './wheel-map.js'
 import { soleMap } from './sole-map.js'

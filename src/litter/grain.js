@@ -1,7 +1,9 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for lit leaf margins, branching veins and silt on pressed leaves.
+import { variantVertex } from './variants.js'
+import { bands } from './support.js'
+
 // Evaluate veins on the curled blade itself. Instanced bed coordinates include
 // each LOD tile offset while remaining local to a moved or rotated ground.
 export function grain(shader, laid = false) {
@@ -222,4 +224,169 @@ export function grain(shader, laid = false) {
     #endif
     `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     roughnessFactor=mix(roughnessFactor,${laid ? '.128+.13*stain' : '.18+.15*stain'},wax);`)
+}
+
+const decayVaryings = 'varying float vBlade; varying vec3 vBed; varying vec4 vTissue; varying float vShell;\n'
+
+// R = local pigment, G = relief, B = oxidation or pores, A = resistant
+// fibres, flaking bark or a thin mineral vein. Always sample before discard.
+export function tissueGrain(shader, map, forms) {
+  shader.uniforms ??= {}
+  shader.uniforms.litterTissue = { value: map }
+  const varying = decayVaryings + (forms ? 'varying vec3 vLitterColour;\n' : '')
+  if (forms) {
+    shader.uniforms.litterForms = { value: forms }
+    shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', variantVertex)
+  }
+  const attributes = forms ? 'uniform highp sampler2D litterForms; attribute float litterForm;\n' : 'attribute float blade;\n'
+  shader.vertexShader = varying + attributes +
+    shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      ${forms ? 'transformed=leafPoint.xyz; float blade=leafPoint.w; vec2 sheetUV=vec2(leafNormal.w,leafColour.w);' : 'vec2 sheetUV=uv;'}
+      vBlade=blade;
+      vShell=transformed.y;
+      vBed=(instanceMatrix*vec4(transformed,1.)).xyz;
+      float page=blade-7.;
+      vec2 localUV=sheetUV;
+      if(blade==6.){
+        page=6.;
+        localUV.y=.25+.5*litterState.y+.123*sheetUV.y;
+      }
+      if(blade>=13.){
+        page=blade-6.;
+        float angle=6.2831853*litterState.y;
+        vec2 axis=vec2(cos(angle),sin(angle));
+        vec2 turned=mat2(axis,vec2(-axis.y,axis.x))*(sheetUV-.5);
+        localUV=.5+turned*(.76+.22*litterState.y)+.11*vec2(litterState.y-.5,.5-litterState.y);
+      }else if(blade>6.5){
+        float skew=litterState.y-.5;
+        localUV.x+=.12*skew*(sheetUV.x-.35)*(1.-sheetUV.x);
+        localUV.y+=.126*skew*(sheetUV.y-.5);
+      }
+      vec2 cell=vec2(mod(page,3.),floor(page/3.));
+      vTissue=vec4((cell+(.017578125+.96484375*clamp(localUV,0.,1.)))/3.,litterState.xy);
+    `)
+  shader.fragmentShader = varying + `
+    uniform sampler2D litterTissue;
+    uniform mat4 modelViewMatrix;
+  ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    ${forms ? 'diffuseColor.rgb*=vLitterColour;' : ''}
+    float decay=vTissue.z, seed=vTissue.w;
+    vec2 local=fract(vTissue.xy*3.);
+    vec2 shift=(vec2(seed,fract(seed*7.3))-.5)*.28;
+    vec2 stainUV=vTissue.xy+(shift+.31*(.5-local))/3.;
+    vec4 fibres=texture2D(litterTissue,vTissue.xy);
+    vec4 marks=texture2D(litterTissue,stainUV);
+    vec2 span=fwidth(vTissue.xy)*3.;
+    float footprint=length(span)*256.;
+    float thickness=0., relief=0., missing=0.;
+    float fleck=.5+.5*sin(dot(vBed,vec3(201.,76.,167.))+seed*71.);
+    float pigment=fibres.r;
+    if(vBlade<6.5){
+      // Long splits, exposed sapwood and the very ends of the broken rings.
+      float lengthUV=local.x;
+      float exposed=max(1.-smoothstep(.018,.021,lengthUV),smoothstep(.979,.982,lengthUV));
+      float peel=max(exposed,fibres.a*(.46+.47*seed));
+      // Lenticels break up the long fibre bundles. Filter the pores
+      // along the shaft, independently of the narrow circumference.
+      vec2 pores=local*vec2(123.,32.)+vec2(1.43*fibres.g,1.81*marks.r+seed);
+      vec2 scaleNoise=fract(floor(pores)*vec2(.1031,.103)+seed);
+      scaleNoise+=dot(scaleNoise,scaleNoise.yx+33.33);
+      float jitter=fract(scaleNoise.x*scaleNoise.y);
+      vec2 q=fract(pores)-.5;
+      q+=vec2(.56*(jitter-.5)+.28*q.y,.27*(fract(7.5*jitter)-.5));
+      float pore=length(q*vec2(1.79+.96*marks.r,1.39));
+      float fine=(1.-smoothstep(.17,.61,span.x*123.))*(1.-smoothstep(.13,.56,span.y*32.));
+      float scar=fine*smoothstep(.57,.84,jitter)*(1.-smoothstep(.14,.435,pore));
+      float split=smoothstep(.18,.75,fibres.b+.41*marks.b);
+      vec3 wood=diffuseColor.rgb*(.084+1.76*pigment)*(.74+.57*marks.r)*(1.-.78*split);
+      wood+=vec3(.091,.059,.034)*scar;
+      diffuseColor.rgb=mix(wood,vec3(.448,.291,.154)*(.41+.94*pigment),.84*peel);
+      relief=(fibres.g-.4)*.00145-.00048*split+.00046*scar;
+    }else if(vBlade>12.5){
+      float rock=step(vBlade,13.5);
+      float vein=fibres.a*smoothstep(.52,.72,seed);
+      diffuseColor.rgb*=(.021+1.85*pigment)*(1.-.78*fibres.b)*(.46+.62*smoothstep(.04,.31,vShell));
+      float ochre=smoothstep(.54,.74,marks.r)*(.4+.47*rock);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(1.27,.91,.72),ochre);
+      diffuseColor.rgb+=vec3(.26,.244,.22)*vein;
+      relief=(fibres.g-.4)*mix(.00031,.00093,rock);
+    }else{
+      float rib=fibres.a;
+      float damage=.49*fibres.b+.74*marks.b+.072*fleck;
+      float rot=smoothstep(.53,.86,damage+.43*decay);
+      float wear=clamp(.18*decay+(.16+.65*smoothstep(.02,.39,decay))*rot,0.,1.);
+      float rust=smoothstep(.33,.69,damage+.29*decay);
+      vec3 lamina=diffuseColor.rgb*(.17+1.29*pigment+.34*marks.r)
+        *vec3(1.,1.04+.095*fleck-.31*rust,.99+.17*seed-.28*rust);
+      lamina=mix(lamina,vec3(.094,.034,.012)*(.29+pigment),wear);
+      float vein=clamp((rib-.12)*1.3,0.,1.);
+      diffuseColor.rgb=lamina+vec3(.126,.089,.039)*vein*(1.-.31*rot);
+      // The membrane goes first. Reticulated tissue then separates,
+      // leaving progressively fewer connected lateral ribs and the stalk.
+      float tissue=max(rib,(1.-.86*rot)*(.68+.23*pigment)*(1.-smoothstep(.47,.96,decay)));
+      float cutoff=smoothstep(.28,1.,decay)*(.278-.119*smoothstep(1.6,6.1,footprint));
+      missing=step(tissue,cutoff);
+      thickness=(1.-.79*vein)*(1.-.71*wear);
+      relief=(fibres.g-.25)*.00061;
+    }
+  `).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+    roughnessFactor=clamp(roughnessFactor+.14*(fibres.b-.34)-.19*step(13.5,vBlade),.14,1.);
+  `).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    vec3 du=dFdx(-vViewPosition),dv=dFdy(-vViewPosition);
+    vec3 facet=cross(du,dv);
+    if(vBlade>12.5&&vBlade<13.5){
+      facet*=sign(dot(normal,facet))/max(1e-12,length(facet));
+      normal=normalize(mix(normal,facet,.58));
+    }
+    vec3 a=cross(dv,normal),b=cross(normal,du);
+    float det=dot(du,a);
+    vec3 grad=(a*dFdx(relief)+b*dFdy(relief))*sign(det)*length(modelViewMatrix[0].xyz)/max(abs(det),1e-10);
+    normal=normalize(normal-grad/(1.+2.4*length(grad)));
+    if(missing>.5) discard;
+  `).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    #if NUM_DIR_LIGHTS > 0
+      float back=max(0.,-dot(normal,directionalLights[0].direction));
+      reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.22,.15,.058)*directionalLights[0].color*back*thickness;
+    #endif
+  `)
+}
+
+// Use the same bed-space screen door on both sides of each transition.
+// A continuous alpha fade avoids a visible stipple against the ground.
+export function blendLevels(shader, distant = false) {
+  const varying = 'varying vec3 vBand;\n'
+  const [near, mid, far] = bands.map(pair => pair.join(','))
+  shader.vertexShader = varying + 'attribute vec4 litterState;\n' + shader.vertexShader
+    .replace('#include <defaultnormal_vertex>', `
+      // Placement is a vertical shear. Undo the orthogonal-column
+      // assumption in the standard instanced normal transform.
+      float sx=length(instanceMatrix[0].xz),sz=length(instanceMatrix[2].xz),sy=instanceMatrix[1].y;
+      float l=instanceMatrix[0].y/sx,r=instanceMatrix[2].y/sz;
+      float ny=objectNormal.y/sy,nx=objectNormal.x/sx-l*ny,nz=objectNormal.z/sz-r*ny;
+      objectNormal=vec3(sx*(1.+l*l)*nx,sy*(ny-l*nx-r*nz),sz*(1.+r*r)*nz);
+      #include <defaultnormal_vertex>
+    `).replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 origin=instanceMatrix[3];
+      origin.y=litterState.w;
+      float d=length((modelViewMatrix*origin).xyz)/length(modelViewMatrix[0].xyz);
+      float closeFade=smoothstep(${near},d),middleFade=smoothstep(${mid},d);
+      vBand=vec3(closeFade,1.,origin.y);
+      if(litterState.z>.5) vBand=vec3(middleFade,closeFade,origin.y);
+      if(litterState.z>1.5) vBand=vec3(smoothstep(${far},d),middleFade,origin.y);
+    `)
+  if (distant) shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>',
+    '#include <alphamap_fragment>\n    diffuseColor.a*=1.-vBand.x;')
+  shader.fragmentShader = varying + shader.fragmentShader.replace('#include <lights_fragment_end>', `
+    if(${distant ? '' : 'vBand.x>0. || '}vBand.y<1.){
+      // Project both meshes to one height before comparing coverage.
+      // Their rolled edges need not put the same point on the camera ray.
+      vec3 ray=vViewPosition*mat3(modelViewMatrix);
+      vec2 projected=vBed.xz;
+      if(abs(ray.y)>.03*length(ray)) projected+=ray.xz*((vBand.z-vBed.y)/ray.y);
+      vec2 h=fract(floor(projected*1237.)*vec2(.1031,.103));
+      h+=dot(h,h.yx+33.33);
+      float cellNoise=fract(h.x*h.y);
+      if(${distant ? '' : 'cellNoise<vBand.x || '}cellNoise>=vBand.y) discard;
+    }
+    #include <lights_fragment_end>`)
 }

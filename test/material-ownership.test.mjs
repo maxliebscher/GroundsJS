@@ -1,3 +1,6 @@
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 // Regression cases for borrowed materials, shared field maps and relief.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -408,6 +411,92 @@ test('the counters detect unreturned resources even beside a released target', (
 })
 
 for (const [name, api, Host] of [['classic', classic, MeshStandardMaterial], ['nodes', nodes, MeshStandardNodeMaterial]]) {
+  test(name + ' a living finish keeps its maps and drying state when the host is reused', () => {
+    const host = new Host()
+    try {
+      for (const [layers, keys] of [
+        [['forestFloor'], ['gBake0', 'gNeedles', 'gDeposit', 'gWeather']],
+        [['crackedClay'], ['gBake0', 'earthContact']],
+        [['cobbles', { surface: 'aggregate', mask: () => .5 }], ['gWashed', 'gMask']],
+      ]) {
+        const g = api.createSurfaces({ layers, material: host, size: [.6, .6], wetness: 1 })
+        const copy = g.mesh.material.clone()
+        const original = compile(copy).uniforms
+        const textures = new Set()
+        let next
+        try {
+          for (const key of ['gMap', 'gMineral', ...keys]) {
+            assert.ok(original[key]?.value.isTexture, key)
+            textures.add(original[key].value)
+            if (g.uniforms[key]) textures.add(g.uniforms[key].value)
+          }
+          const freed = [...textures].map(releases)
+          g.setWetness(.5)
+          assert.equal(original.gReceding.value, 1)
+          g.dispose()
+          next = api.createSurfaceMaterial({ material: host, layers: ['sand'], living: false })
+          next.setWetness(.25)
+          const fresh = compile(next.material)
+          assert.doesNotMatch(fresh.fragmentShader, /#define LIVING_WET/)
+          assert.match(compile(copy).fragmentShader, /#define LIVING_WET/)
+          assert.notEqual(fresh.uniforms.gWet, original.gWet)
+          assert.equal(original.gWet.value, .5)
+          assert.equal(original.gReceding.value, 1)
+          assert.ok(freed.every(count => count() === 0))
+          copy.dispose()
+          assert.ok(freed.every(count => count() === 1))
+        } finally { g.dispose(); copy.dispose(); next?.dispose() }
+      }
+    } finally { host.dispose() }
+  })
+
+  test(name + ' stone fragments and gutter details end with their ground', () => {
+    for (const layer of ['polygonSlabs', 'brokenAsphalt']) {
+      const counts = audit(() => {
+        const g = api.createSurfaces({ layers: [layer], size: [2, 2.4] })
+        const mesh = g.group.children.find(m => m.isMesh && m !== g.mesh)
+        assert.ok(mesh, layer)
+        let disposed = 0
+        const check = () => disposed++
+        if (mesh.isInstancedMesh) mesh.addEventListener('dispose', check)
+        g.dispose()
+        g.dispose()
+        mesh.removeEventListener('dispose', check)
+        if (mesh.isInstancedMesh) assert.equal(disposed, 1)
+      })
+      assert.deepEqual(counts, none, layer)
+    }
+  })
+
+  test(name + ' failed surface callbacks leave a borrowed host and external maps alone', () => {
+    const host = new Host(), original = Object.getOwnPropertyDescriptors(host)
+    const textures = maps(), external = Object.values(textures).map(releases)
+    const fail = () => { throw new Error('incomplete ground input') }
+    const slab = classic.getSurface('slabs')
+    const invalid = [
+      { layers: ['gravel', { surface: 'sand', mask: fail }] },
+      { layers: ['forestFloor'], weather: null, cover: { colour: fail, near: 1, far: 2 } },
+      { layers: ['cobbles'], weather: { moisture: fail } },
+      { layers: [{ surface: { ...slab, dress: fail } }] },
+    ]
+    try {
+      for (const extra of invalid) {
+        const counts = audit(() => {
+          assert.throws(() => api.createSurfaces({ ...options, ...extra, material: host, textures }),
+            /incomplete ground input/)
+        })
+        assert.deepEqual(counts, none)
+        assert.deepEqual(Reflect.ownKeys(host), Reflect.ownKeys(original))
+        for (const key of ['clone', 'onBeforeCompile', 'customProgramCacheKey', 'normalNode', 'roughnessNode', 'metalnessNode'])
+          assert.deepEqual(Object.getOwnPropertyDescriptor(host, key), original[key])
+        assert.deepEqual(external.map(released => released()), [0, 0, 0])
+      }
+    } finally {
+      host.dispose()
+      for (const t of Object.values(textures)) t.dispose()
+    }
+  })
+
   test(name + ' depth pages and lazy grass batches detach all listeners', () => {
     const camera = new PerspectiveCamera(), renderer = rendererFor(), textures = maps()
     camera.position.y = .3
@@ -572,3 +661,81 @@ for (const [name, api, Host] of [['classic', classic, MeshStandardMaterial], ['n
     }
   })
 }
+
+for (const api of [classic,nodes]) {
+  const name=api===classic?'classic':'nodes'
+  test(name+' releases a partial lawn build when a host callback throws', () => {
+    const textures=maps(), external=Object.values(textures).map(releases)
+    const stop=()=>{ throw new Error('incomplete lawn') }
+    const turf={ lawn:()=>-1, bed:()=>-1 }
+    const badHeight={ ...api.createGrounds(),at:stop }
+    try {
+      for (const extra of [
+        {lawn:stop}, {damp:stop}, {contacts:[{shade:stop}]},
+        {grounds:{...api.createGrounds(),sample:stop}},
+        {...turf,grounds:badHeight},
+        {...turf,cover:{near:1,far:2,colour:stop}},
+        {grounds:badHeight,quality:'high',looseness:1},
+      ]) {
+        const counts=audit(()=>assert.throws(()=>api.createGround({
+          ...options, size:[1,1], textures, ...extra
+        }),/incomplete lawn/))
+        assert.deepEqual(counts,none)
+      }
+      assert.deepEqual(external.map(read=>read()),[0,0,0])
+    } finally { for(const t of Object.values(textures)) t.dispose() }
+  })
+
+  test(name+' keeps ploughed lawn inputs through cover and quality changes', () => {
+    const textures=maps(),g=api.createGround({...options,textures})
+    try {
+      api.ploughMaterial(g.mesh.material,mask)
+      const map=compile(g.mesh.material).uniforms.fieldMask.value
+      const released=releases(map)
+      g.setQuality('medium')
+      assert.equal(compile(g.mesh.material).uniforms.fieldMask?.value,map)
+      g.setCover({near:1,far:2,colour(){}})
+      assert.equal(compile(g.mesh.material).uniforms.fieldMask?.value,map)
+      assert.equal(released(),0)
+      g.dispose()
+      assert.equal(released(),1)
+    } finally { g.dispose(); for(const t of Object.values(textures)) t.dispose() }
+  })
+}
+
+test('a late-bound uniform follows packed fields, ordinary textures and removal',async()=>{
+  const {FieldTexture,fieldUpload,shaderField}=await import('../src/fields.js')
+  const {HalfFloatType}=await import('three')
+  const ref={value:null}, bound=shaderField(ref)
+  const map=new FieldTexture(new Float32Array(4),1,1,HalfFloatType), plain=new DataTexture()
+  try {
+    for(const current of [map,plain,null,map]) {
+      ref.value=current
+      assert.equal(bound.value,fieldUpload(current))
+    }
+  } finally { map.dispose(); plain.dispose() }
+})
+
+test('a cloned field owns its CPU samples, packed image and sampler settings',async()=>{
+  const {FieldTexture,fieldUpload}=await import('../src/fields.js')
+  const {HalfFloatType,UnsignedByteType,FloatType,RepeatWrapping,NearestFilter}=await import('three')
+  for(const type of [HalfFloatType,UnsignedByteType,FloatType]) {
+    const source=new FieldTexture(new Float32Array([0,.4,.5,1]),1,1,type)
+    const gpu=fieldUpload(source)
+    gpu.wrapT=RepeatWrapping
+    gpu.minFilter=NearestFilter
+    gpu.anisotropy=4
+    const copy=source.clone(), upload=fieldUpload(copy)
+    try {
+      assert.notEqual(upload.image.data,gpu.image.data)
+      assert.equal(upload.wrapT,gpu.wrapT)
+      assert.equal(upload.minFilter,gpu.minFilter)
+      assert.equal(upload.anisotropy,gpu.anisotropy)
+      copy.image.data[0]=1
+      copy.needsUpdate=true
+      assert.equal(source.image.data[0],0)
+      assert.equal(gpu.image.data[0],0)
+      assert.ok(upload.image.data[0]>0)
+    } finally { source.dispose(); copy.dispose() }
+  }
+})

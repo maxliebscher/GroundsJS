@@ -1,4 +1,6 @@
-// Added regression tests for loopback hosts, public routes, CORP, and HEAD metadata.
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs, { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'

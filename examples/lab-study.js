@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated the wetness and wear controls for packed field textures.
 // Camera marks are in metres, relative to the feature under inspection.
 import * as T from 'three'
 import { createGrounds } from '../src/height.js'

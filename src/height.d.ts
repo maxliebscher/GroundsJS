@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for patterned wheel beds, boot treads and turbid pools.
 import type { BufferAttribute, BufferGeometry } from 'three'
 
 /** A point in the world XZ plane, in metres. */

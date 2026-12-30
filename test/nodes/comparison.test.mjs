@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to check the capture gate, completed batches, timer queries and invalid benchmark runs.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises'
@@ -16,6 +15,8 @@ import { compareContacts, comparePixels } from '../../examples/compare-nodes/met
 import { profileCompilation } from '../../examples/compare-nodes/compilation.js'
 import { gpuTimer } from '../../examples/compare-nodes/gpu-timer.js'
 import { benchmark, benchmarkDefaults, doublePixels, nextBatchSize, statistics, summarize } from '../../examples/compare-nodes/benchmark.js'
+import { litterList, litterPaths } from '../../examples/compare-nodes/litter.js'
+import { livingShots, shotList } from '../../examples/compare-nodes/living.js'
 import { audit, imageFiles, limits, plausibility, selectCases, violations } from '../../tools/nodes-report.mjs'
 import { build, maps } from './build.mjs'
 
@@ -102,11 +103,12 @@ test('standalone depth probes compile and GL fallback rows are compared at the s
     names.push(name)
     try {
       assert.ok(probe.cpu.every(Number.isFinite))
+      assert.equal(probe.source.fragmentShader.split('uniform sampler2D gMineral;').length, 2)
       for (const backend of ['webgl', 'webgpu'])
         assert.match(build(probe.mesh, backend, probe.target).fragment, /groundResult/)
     } finally { probe.dispose() }
   }
-  assert.equal(names.length, 8)
+  assert.deepEqual(names, ['bed', 'slabs', 'cobbles', 'planks', 'floorboards', 'treadPlate', 'sand', 'tilth', 'puddleIce'])
   const fake = flip => ({
     backend: { isWebGLBackend: flip }, getRenderTarget: () => null, setRenderTarget() {},
     render(mesh, camera) { assert.ok(camera.isOrthographicCamera) },
@@ -197,6 +199,38 @@ test('audits require both files, every requested pair exactly once and a clean r
   assert.match((await audit(report, folder)).problems[0].reason, /Missing image/)
   await writeFile(join(folder, files[1]), 'nodes')
   assert.ok((await audit(report, folder)).passed)
+  // A clean image catalogue must not hide a failed temporal measurement.
+  const baseline = { rms: 1, meanRatio: 1, samples: 40 }
+  const pair = { off: baseline, on: { ...baseline, rms: .75 }, temporalRatio: .75 }
+  const images = []
+  for (const shot of shotList()) {
+    const mode = livingShots.find(s => s.id === shot.id).motion
+    if (!mode) continue
+    const side = mode === 'compare' ? pair : { native: baseline }
+    images.push({ backend, ...shot, [mode === 'compare' ? 'motion' : 'sampling']:
+      { file: files[1], frames: 12, classic: side, nodes: side } })
+  }
+  const review = () => audit({ ...report, living: { images } }, folder)
+  assert.ok((await review()).passed)
+  const ice = images.find(s => s.id === 'ice-distance')
+  ice.motion.nodes = { ...pair, on: { ...pair.on, meanRatio: 1.051 } }
+  assert.match((await review()).problems[0].reason, /nodes meanRatio/)
+  ice.motion.nodes = pair
+  const glazed = images.find(s => s.id === 'glazed' && s.view === 'Walk')
+  const sampling = glazed.sampling
+  delete glazed.sampling
+  glazed.motion = { file: files[1], frames: 12, classic: pair,
+    nodes: { off: baseline, on: { ...baseline, rms: 1.069, meanRatio: 1.427 }, temporalRatio: 1.069 } }
+  const missed = await review()
+  assert.equal(missed.passed, false)
+  assert.match(missed.problems[0].reason, /nodes temporalRatio.*nodes meanRatio/)
+  delete glazed.motion
+  glazed.sampling = sampling
+  images.push(ice)
+  assert.match((await review()).problems[0].reason, /duplicate motion study/)
+  images.pop()
+  images.pop()
+  assert.match((await review()).problems[0].reason, /Missing motion study/)
   row.mae = 111
   assert.equal((await audit(report, folder)).passed, false)
   row.mae = 0
@@ -491,4 +525,63 @@ test('compilation attribution excludes builder yields, covers overlapping pipeli
   }, () => time), /test failure/)
   assert.equal(builder.build, build)
   assert.equal(debug.onNodeBuilderCreated, null)
+})
+
+test('litter reports require every view, an active treatment and 20 GPU batches per side', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'grounds-litter-'))
+  const images = [], timings = [], backends = ['webgpu', 'webgl']
+  const report = { mode: 'litter', litter: { images, timings }, backends, tolerance: limits(), failures:[] }
+  const auditRun = async () => (await audit(report, folder)).passed
+  try {
+    assert.equal(litterList().length,18)
+    for (const backend of backends) {
+      await mkdir(join(folder,backend))
+      for (const { id, view } of litterList()) {
+        const file = backend + '/litter-' + id + '-' + view + '.png'
+        const probe = { pieces: 12, levels: [view === '10m' ? 0 : 6, 0, 0], distance: parseFloat(view) }
+        const baseline = ['floor','transition'].includes(id) ? { ...probe, pieces:0, levels:[0,0,0] } : probe
+        images.push({ backend, id, view, file, workload: [baseline,probe,baseline,probe],
+          stats: { off:{mae:.1}, on:{mae:.2}, classicChange:{mae:3}, nodesChange:{mae:3} } })
+        await writeFile(join(folder,file),'sheet')
+      }
+      for (const view of Object.keys(litterPaths)) for (const timer of backend === 'webgpu' ? ['classic','nodes'] : ['nodes']) {
+        const side = p95 => ({ gpuMsPerFrame:{ count:20, p95 } })
+        timings.push({ backend, view, timer, off:side(1), on:side(1.5), delta:.5, passed:true })
+      }
+    }
+    assert.equal(timings.length,9)
+    assert.ok(await auditRun())
+    const t = timings.pop()
+    assert.ok(!await auditRun())
+    timings.push(t)
+    t.on.gpuMsPerFrame.count=19
+    assert.ok(!await auditRun())
+    t.on.gpuMsPerFrame.count=20
+    t.on.gpuMsPerFrame.p95=1.625
+    t.delta=.625
+    assert.ok(!await auditRun())
+    t.on.gpuMsPerFrame.p95=1.5
+    t.delta=.5
+    const row=images.pop()
+    assert.ok(!await auditRun())
+    images.push(row)
+    row.stats.nodesChange.mae=0
+    assert.ok(!await auditRun())
+    row.stats.nodesChange.mae=1
+    row.stats.on.mae=1.2
+    assert.ok(!await auditRun())
+    row.stats.on.mae=.2
+    assert.ok(await auditRun())
+  } finally {
+    for (const {file} of images) await unlink(join(folder,file)).catch(()=>{})
+    for (const backend of backends) await rmdir(join(folder,backend)).catch(()=>{})
+    await rmdir(folder)
+  }
+})
+
+test('the dark snow control catches a shared light leak even with matching backends', async () => {
+  const { darkPeak } = await import('../../examples/compare-nodes/metrics.js')
+  assert.equal(darkPeak([0, 0, 0, 255, 0, 1, 0, 255]), 1)
+  assert.throws(() => darkPeak([0, 0, 0, 255, 0, 0, 17, 255]), /17/)
+  assert.throws(() => darkPeak([]), /RGBA/)
 })

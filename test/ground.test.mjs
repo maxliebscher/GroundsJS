@@ -1,4 +1,6 @@
-// Added tests for map URLs, noise reuse and moving ground.
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { corridor, createGrounds, ellipse, polygon } from '../src/index.js'
@@ -157,6 +159,25 @@ test('when automatic maps are missing the error names the explicit base URL', as
   t.mock.method(TextureLoader.prototype, 'loadAsync', async () => { throw failure })
   await assert.rejects(loadTextures(), e => /loadTextures\(baseUrl\)/.test(e.message) && e.cause === failure)
   await assert.rejects(loadTextures('/missing'), e => e === failure)
+})
+
+test('a failed texture set frees successes before and after the rejection', async t => {
+  const available = new Texture(), late = new Texture()
+  const counts = [0, 0], failure = new Error('normal map missing')
+  available.addEventListener('dispose', () => counts[0]++)
+  late.addEventListener('dispose', () => counts[1]++)
+  let finish
+  const delayed = new Promise(resolve => { finish = resolve })
+  t.mock.method(TextureLoader.prototype, 'loadAsync', async url => {
+    if (url.endsWith('gravel-normal.webp')) throw failure
+    return url.endsWith('lawn.webp') ? delayed : available
+  })
+  const load = loadTextures('/maps')
+  await assert.rejects(load, error => error === failure)
+  assert.deepEqual(counts, [1, 0])
+  finish(late)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(counts, [1, 1])
 })
 
 test('loadTextures accepts a directory with or without a trailing slash', async t => {

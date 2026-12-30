@@ -1,7 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed page sampling to use the same layer transforms as the surface.
+import { revealLayer } from '../surfaces/reveal.js'
 import { Camera, DataTexture, GLSL3, HalfFloatType, Mesh, PlaneGeometry, RedFormat, RepeatWrapping, ShaderMaterial, Vector3, WebGLRenderTarget } from 'three'
 import { contactMap } from './contacts.js'
 import { shaderFields } from '../fields.js'
@@ -34,23 +34,28 @@ export function strips(n,x,y,a,b,emit) {
   }
 }
 
-function layerCode({surface}, i, layers) {
+function layerCode({surface}, i, layers, reveal) {
   // At unit opacity the upper layer owns every cached channel.
-  const visible = layers.slice(i+1).map((_,k)=>' && weights['+(i+k)+']<1.').join('')
+  const visible = layers.slice(i+1).map((l,k)=>reveal && l.surface.winterGrass ? '' : ' && weights['+(i+k)+']<1.').join('')
+  const point = reveal || surface.world || surface.name === 'cobbles' || surface.name === 'sand'
+    ? 'p' : surface.name === 'slabs' ? '(p+.24*warp)' : '(p+warp)'
+  const coverage = i === 0 ? 'float a=1.;' :
+    reveal ? revealLayer(layers[i-1].surface, surface) :
+    surface.name === 'sand' ? 'float a = driftCover(p,m,s.depth,t);' :
+    'float a=smoothstep(.22,.78,m+zone*(clamp((t.depth-s.depth)*14.,-.28,.28)+.44*(grain.r-.5)));'
   return `{
     float m=${i ? 'weights['+(i-1)+']' : '1.'};
-    if(m>0.${visible}){
+    if(m>${reveal ? '.002' : '0.'}${visible}){
       Surface t=blank;
       gAo=1.; gLit=1.;
-      ${sampleLayer(surface, i, surface.name === 'slabs' ? '(p+.24*warp)' : '(p+warp)')}
+      ${sampleLayer(surface, i, point)}
       #ifdef TRACKS
         ${surface.family==='loose' && !surface.maps ? 'tracks(t);' : ''}
       #endif
-      if(t.wets<.5 || ${!!surface.maps}) t.ao=gAo;
+      ${surface.world ? `if(t.wets<.5 || ${!!surface.maps}) t.ao=gAo;` : ''}
       t.colour*=gLayerTint${i};
       float zone=m*(1.-m)*4.;
-      float a=smoothstep(.22,.78,m+zone*(clamp((t.depth-s.depth)*14.,-.28,.28)+.44*(grain.r-.5)));
-      ${i && surface.name==='sand' ? 'a=driftCover(p,m,s.depth,t);' : ''}
+      ${coverage}
       s.colour=mix(s.colour,t.colour,a);
       s.depth=mix(s.depth,t.depth,a);
       s.rough=mix(s.rough,t.rough,a);
@@ -64,18 +69,23 @@ function layerCode({surface}, i, layers) {
   }`
 }
 
-function fragment(layers, tracks) {
+function fragment(layers, tracks, reveal, roots, deferredWet, chunks) {
   return `#define LEVEL 1
+#define BAKE_GROUND
+#define GROUND_DEPTH
+${deferredWet ? '#define LIVING_WET' : ''}
+${roots ? '#define FOREST_ROOTS' : ''}
+${reveal ? '#define LIVING_REVEAL' : ''}
 #define RELIEF 0
 #define texture2D texture
 ${INPUT_GLSL.replace('varying vec3 gWp; varying vec4 gState;', 'vec3 gWp; vec4 gState;')}
 ${tracks ? '#define TRACKS' : ''}
 ${TRACK_GLSL}
 uniform sampler2D dTerrain,dState,dContacts;
-uniform sampler2D gMask,gMineral;
+uniform sampler2D gMask;
 uniform vec3 page;
 uniform float gWearAll;
-${surfaceChunks(layers)}
+${chunks}
 ${profiles(layers)}
 layout(location=0) out vec4 paintOut;
 layout(location=1) out vec4 shapeOut;
@@ -97,11 +107,13 @@ void main(){
   gI=info.rgb; gWear=clamp(2.*gWearAll*info.a,0.,1.);
   gDist=1.; gSunL=gSun;
   vec3 grain=textureLod(gNoise,p*.217,0.).rgb;
-  vec2 warp=(grain.rg-.5)*.032+(textureLod(gNoise,p*2.83+grain.gb*.11,0.).ba-.5)*.015;
+  ${reveal ? 'vec3 edge=gTex(p*.9,.9);' :
+    'vec2 warp=(grain.rg-.5)*.032+(textureLod(gNoise,p*2.83+grain.gb*.11,0.).ba-.5)*.015;'}
+  ${reveal && layers[0].surface.name==='fieldConcrete' ? 'if(gState.x<-.5) weights.rg=vec2(0.);' : ''}
   float margin=0., stone=0., loose=0., gravel=0.;
   const Surface blank=Surface(vec3(.5),vec2(0.),1.,0.,1.,1.,0.,.5,1.);
   Surface s=blank;
-  ${layers.map(layerCode).join('\n')}
+  ${layers.map((l,i)=>layerCode(l,i,layers,reveal)).join('\n')}
   float low=clamp(-s.depth*85.,0.,1.);
   vec3 dirt=textureLod(gNoise,p*4.73+grain.gb*.15,0.).rgb;
   vec3 bank=textureLod(gNoise,mat2(.042,.013,-.009,.095)*p+.055*grain.gb,0.).rgb;
@@ -211,7 +223,7 @@ void main(){
 }`
 }
 
-export function cache(ground,n,map,state) {
+export function cache(ground,n,map,state,details) {
   // A low-quality ground can add stones later. Keep the sampler bound
   // so an already compiled page pass also sees the first contact map.
   let contacts, empty = null
@@ -225,11 +237,28 @@ export function cache(ground,n,map,state) {
     return contacts ?? empty
   }
   const page = new Vector3(), camera = new Camera()
-  const material = new ShaderMaterial({
-    glslVersion: GLSL3, uniforms: {...shaderFields(ground.uniforms),dContacts:{value:footprints()},dTerrain:{value:map},dState:{value:state},page:{value:page}},
-    vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader: fragment(ground.layers,!!ground.uniforms.gTrack.value), depthTest:false, depthWrite:false
-  })
+  const useReveal = () => details?.reveal && ground.quality !== 'low'
+  // The shared wet stage sees the current wetness every draw. Baking it
+  // as well would tint exposed gravel twice and leave stale damp pages.
+  // Inspect the complete recipe, including shared chunks. Only discard
+  // simple legacy branches. Unrecognised or nested uses in custom code
+  // conservatively keep the page dependent on the live uniform.
+  const chunks = surfaceChunks(ground.layers)
+  const wetLayer = /\bgWet\b/.test(chunks)
+  const dynamicWet = wetLayer && /\bgWet\b/.test(chunks
+    .replace(/#ifndef LIVING_WET\b[^#]*#endif/g, '')
+    .replace(/#ifdef LIVING_WET\b([^#]*)#else[^#]*#endif/g, '$1'))
+  const usesWet = chunks.includes('LIVING_WET')
+  const deferWet = () => details?.wetness && usesWet && ground.quality !== 'low'
+  function program(reveal,deferredWet) {
+    return new ShaderMaterial({
+      glslVersion: GLSL3, uniforms: {...shaderFields(ground.uniforms),dContacts:{value:footprints()},dTerrain:{value:map},dState:{value:state},page:{value:page}},
+      vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: fragment(ground.layers,!!ground.uniforms.gTrack.value,reveal,
+        ground.uniforms.gBake0?.value.userData.forestRoots,deferredWet,chunks), depthTest:false, depthWrite:false
+    })
+  }
+  let reveal=useReveal(), deferredWet=deferWet(), material=program(reveal,deferredWet)
   const quad = new Mesh(new PlaneGeometry(2,2),material)
   quad.frustumCulled=false
   const uniforms = {}, levels = [.001,.004,.016].map((pitch,i)=>{
@@ -246,7 +275,6 @@ export function cache(ground,n,map,state) {
     }
   })
   let renderer, level, pixels, wear, wet
-  const mapped=ground.layers.some(l=>l.surface.maps)
   function invalidate(){ for(let i=0;i<3;i++) levels[i].x=Infinity }
   function draw(u,v,w,h,x,y){
     const left=Math.max(u,level.left-x), bottom=Math.max(v,level.bottom-y)
@@ -263,6 +291,16 @@ export function cache(ground,n,map,state) {
     uniforms,
     invalidate,
     setQuality(){
+      // The node adapter translates the page shader once. Replace its
+      // source as well as invalidating pages when crossing the low tier.
+      if(reveal!==useReveal() || deferredWet!==deferWet()){
+        reveal=useReveal()
+        deferredWet=deferWet()
+        material.dispose()
+        quad.material=material=program(reveal,deferredWet)
+        invalidate()
+        return
+      }
       const map=footprints()
       if(map===material.uniforms.dContacts.value) return
       material.uniforms.dContacts.value=map
@@ -282,7 +320,7 @@ export function cache(ground,n,map,state) {
     update(r,eye,altitude){
       const old=r.getRenderTarget(), face=r.getActiveCubeFace(), mip=r.getActiveMipmapLevel(), clear=r.autoClear
       const u=ground.uniforms
-      if(wear!==u.gWearAll.value || (mapped && wet!==u.gWet.value)) invalidate()
+      if(wear!==u.gWearAll.value || ((dynamicWet || (wetLayer && !deferredWet)) && wet!==u.gWet.value)) invalidate()
       wear=u.gWearAll.value
       wet=u.gWet.value
       renderer=r

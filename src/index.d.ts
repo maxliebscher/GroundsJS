@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to include field ways.
 import type {
   Camera,
   ColorRepresentation,
@@ -39,6 +38,7 @@ export type {
   XZPoint,
   XZSize
 } from './height.js'
+export * from './snow/surface.js'
 export { createPaving, createPavingMaterial, pavingKinds } from './paving.js'
 export type {
   CreatePavingMaterialOptions,
@@ -85,6 +85,12 @@ type GroundMaps = GroundUniforms & {
   gCover: GroundUniform<DataTexture | null>
 }
 type SurfaceMaps = GroundMaps & {
+  gWet: GroundUniform<number>
+  gReceding: GroundUniform<number>
+  gWearAll: GroundUniform<number>
+  gTime: GroundUniform<number>
+  gMineral: GroundUniform<DataTexture>
+  gWashed?: GroundUniform<DataTexture>
   gMask: GroundUniform<DataTexture | null>
   gTrack: GroundUniform<DataTexture | null>
   gDeposit?: GroundUniform<DataTexture>
@@ -113,7 +119,7 @@ export interface GroundCover {
 export type ContactInput =
   | SignedDistance
   | { shape: SignedDistance; reach?: number }
-  | BakedContacts
+  | { shade(x: number, z: number): number; size?: BakedContacts['size'] }
 
 export interface BakedContacts {
   /** Raster width and height in texels. */
@@ -172,9 +178,28 @@ export interface SurfaceStepDescription {
   hard: boolean
 }
 
+/** Position and radius in cells, with the turn in h[3]. */
+export interface SurfaceClodSite {
+  x: number
+  z: number
+  radius: number
+  h: readonly number[]
+}
+
 export interface SurfaceClodsDescription {
   round?: boolean
   angular?: boolean
+  sink?: number
+  height?: number
+  soil?: boolean
+  shard?: boolean
+  broken?: boolean
+  buried?: boolean
+  oval?: number
+  accept?: (x: number, z: number) => boolean
+  grade?: (x: number, z: number) => SurfaceClodsDescription | null
+  /** Rounded stones use the second pass for infill. Return zero radius to skip a site. */
+  site?: ((i: number, j: number, infill: 0 | 1, out: Partial<SurfaceClodSite>) => SurfaceClodSite) | null
   palette?: readonly number[]
   cell: number
   share: number
@@ -189,6 +214,10 @@ export interface SurfaceDescription {
   step: SurfaceStepDescription
   depth(x: number, z: number): number
   swell?: ScalarFunction
+  /** Single-finish support offset in layer metres, from initial wear and loose material. */
+  settle?: (wear: number, fines: number) => number
+  /** Local catchment from 0 to 1 for the default loose material field. */
+  runoff?: ScalarFunction
   relief?: number
   glsl: string
   pars?: string
@@ -272,6 +301,8 @@ export interface ParquetSurfaceDescription extends SurfaceDescription {
 }
 
 export function registerSurface<T extends SurfaceDescription>(surface: T): T
+/** GLSL for a named depth function. All three distances are in metres. */
+export function reliefGLSL(name: string, shape: { relief: number; feature: number; mean: number }): string
 export function getSurface(name: 'cartTrack'): CartTrackSurfaceDescription
 export function getSurface(name: 'parquet'): ParquetSurfaceDescription
 export function getSurface(name: string): SurfaceDescription
@@ -328,7 +359,18 @@ export type GroundWeather = Partial<Record<'moisture' | 'shade' | 'age' | 'slope
   & Record<'moss' | 'weeds' | 'litter' | 'soil' | 'sand' | 'mud' | 'ice' | 'snow' | 'frost' | 'puddles' | 'algae', number>
   & { growth: GrowthMode }
   & { edge: SignedDistance, wind: XZPoint, seed:number, litterBed: FieldValue, litterMix: readonly [needles:number,twigs:number,bark:number,leaves:number] }>
+export interface LivingGroundOptions {
+  /** Light open joints with one directional light aligned with setSun. */
+  cavities?: boolean
+  /** Fill pores before closing the film. setWetness(0) clears the drying rim. */
+  wetness?: boolean
+  /** Use metric heights and the same edge field for surfaces and cached pages. */
+  reveal?: boolean
+}
+
 export interface SurfaceShadingOptions {
+  /** Medium and high enable all three by default. Low skips them. Omitted switches stay on. */
+  living?: boolean | LivingGroundOptions
   /** null disables the default weather on surfaces that supply it. */
   weather?: GroundWeather | null
   /** Caller-owned host for the ground or joint bed. Stones and litter have their own materials. */
@@ -337,6 +379,7 @@ export interface SurfaceShadingOptions {
   size?: XZSize
   centre?: XZPoint
   textures?: GroundTextures
+  /** Loose grain or retained fines. Explicit fields override the prepared bed. */
   looseness?: FieldValue
   damp?: FieldValue
   wear?: FieldValue
@@ -354,6 +397,8 @@ export interface SurfaceShadingOptions {
 
 export type Outcrop = {kind:'root', points:readonly XZPoint[],radius:number} | {kind:'stone', centre:XZPoint,radius:number}
 export interface CreateSurfacesOptions extends SurfaceShadingOptions {
+  /** Default forestFloor mix. Use false to omit loose leaves, wood and small stones. */
+  litter?: false | LitterOptions
   imprints?: boolean | (Pick<import("./height.js").GroundBakeOptions, "puddles" | "samples"> & {
     meadow?: boolean
     /** Share of chopped stems retained on rammed earth, from 0 to 1. */
@@ -368,7 +413,7 @@ export interface CreateSurfacesOptions extends SurfaceShadingOptions {
 export interface SurfaceMaterialOptions extends SurfaceShadingOptions {
   height?: ScalarFunction
   upOnly?: boolean
-  /** Read the groundState vertex attribute while keeping world-space shading. */
+  /** Read the groundState attribute. Snow uses y for compression from 0 to 1. Positions stay in world space. */
   state?: boolean
 }
 
@@ -531,24 +576,38 @@ export function createGroundDepth(ground: SurfacesGround & Regular, options?: { 
   dispose(): void
 }
 
-export type LitterBed = 'drift' | 'autumn' | 'mulch' | 'needles' | 'verge' | 'wall' | 'roots' | 'ivy' | 'crossing'
+export type LitterSpecies = 'beech' | 'oak' | 'maple' | 'birch' | 'hornbeam' | 'poplar'
+export type LitterSeason = 'spring' | 'summer' | 'autumn' | 'winter'
+export type LitterBed = 'forest' | 'shingle' | 'drift' | 'autumn' | 'mulch' | 'needles' | 'verge' | 'wall' | 'roots' | 'ivy' | 'crossing'
 
-export interface CreateLitterOptions extends Omit<CreateSurfacesOptions, 'layers'> {
-  layers?: SurfaceLayers
+export interface LitterOptions {
+  /** Defaults to autumn in createLitter and forest in createSurfaces. */
   bedType?: LitterBed
+  /** Species for broad leaves. Repeat a name to increase its share. */
+  species?: readonly LitterSpecies[]
+  /** Colour and typical decay of the fallen leaves. Defaults to autumn. */
+  season?: LitterSeason
+  /** Leaf decay from fresh (0) to a vein skeleton (1). */
+  decay?: number
   seed?: number
   /** Candidates per square metre at high quality, before settling. */
   density?: number
+  /** Bake loose pieces into the bed without extra meshes. Defaults to true for low-quality forest litter. */
+  bakedOnly?: boolean
   /** Drift orientation in radians. */
   wind?: number
   /** Fraction pressed down at the destination, clamped to [0, 1]. */
   pressure?: (x: number, z: number) => number
   /** Local accumulation weight before pressure. */
   deposit?: (x: number, z: number) => number
-  /** Source region before transport in world metres. */
+  /** Group-local source rectangle in metres. Transport can bring pieces in from outside the bed. */
   sourceBounds?: readonly [minX: number, minZ: number, maxX: number, maxZ: number]
   /** Local displacement in metres for the whole deposition event. */
   transport?: (x: number, z: number) => readonly [dx: number, dz: number]
+}
+
+export interface CreateLitterOptions extends Omit<CreateSurfacesOptions, 'layers' | 'litter'>, LitterOptions {
+  layers?: SurfaceLayers
 }
 
 /** Settle procedural litter over a surface and retain its footing queries. */

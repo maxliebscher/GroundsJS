@@ -130,9 +130,9 @@ function weatherMarks(x, z, patch, grain, fines) {
   return (.52 * ring - .46 * salts) * smooth(.08, .48, grain) + .59 * fissure
 }
 
-const concrete = baked('fieldConcrete', 'Worn field concrete', .004, (x, z) => {
+const concrete = baked('fieldConcrete', 'Worn field concrete', .004, (x, z, footprint, out) => {
   const d = rim(x, z)
-  if (d < -.06) return pigment(0x00ff00)
+  if (d < -.06) return pigment(0x00ff00, 1, 0, out)
   const fines = noise(x * 57 + z * 25, z * 57 - x * 25, 744)
   const broad = noise(x * 1.38, z * 1.15, 745)
   const mottling = noise(x * 5, z * 4.5, 746)
@@ -162,7 +162,7 @@ const concrete = baked('fieldConcrete', 'Worn field concrete', .004, (x, z) => {
   paste = clamp(paste, .28, .36)
   const pit = smooth(.66, .90, fines)
   const depth = -.004 * clamp(gap + etch + .44 * pit * (.45 + wear) + broken * (.19 + .40 * fines))
-  return pigment(Math.round(paste * 510) << 16 | Math.round(coat * 255) << 8 | Math.round(wear * 255), 1, depth)
+  return pigment(Math.round(paste * 510) << 16 | Math.round(coat * 255) << 8 | Math.round(wear * 255), 1, depth, out)
 }, {
   dataMap: true, pitch: .0038,
   swell: (x, z) => .004 * noise(x * 1.5, z * 1.5, 748) - .003 * Math.min(2.2, x * x),

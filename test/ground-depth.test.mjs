@@ -1,4 +1,6 @@
-// Added checks for depth sampling, transforms, lighting, quality changes and static scatter uploads.
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { HalfFloatType, NearestFilter, PerspectiveCamera, ShaderLib } from 'three'

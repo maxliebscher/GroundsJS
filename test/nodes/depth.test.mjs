@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to check sprig displacement, relief sampler reuse and depth quality restoration.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, Color, FloatType, NearestFilter, InstancedMesh, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene } from 'three'
@@ -187,6 +186,48 @@ test('WebGPU builds blended ground and depth pages without float32-filterable', 
       assert.ok(page.some(u => u.node.value === fieldUpload(ground.uniforms[key].value)), 'page ' + key)
     check(ground.mesh, null)
   } finally { depth?.dispose(); ground.dispose() }
+})
+
+for (const backend of ['webgl', 'webgpu']) test(backend + ' rebinds packed fields when switching the depth page recipe', () => {
+  const options = { float32Filterable: false }
+  const renderer = rendererFor(backend, options), textures = maps()
+  const g = nodes.createSurfaces({
+    layers: ['gravel', { surface: 'sand', mask: x => .5 + x }],
+    textures, size: [.6, .6], wear: .2, wetness: 1,
+  })
+  const depth = nodes.createGroundDepth(g, { quality: 'low' })
+  const pages = new Map()
+  renderer.render = quad => {
+    if (pages.has(quad.material)) return
+    const target = renderer.getRenderTarget()
+    const { builder } = build(quad, backend, target, false, null, options)
+    const inputs = new Set(builder.uniforms.fragment.map(u => u.node.value))
+    for (const key of ['gMap', 'gMask']) {
+      const field = g.uniforms[key].value
+      assert.ok(inputs.has(fieldUpload(field)), key)
+      assert.ok(!inputs.has(field), key)
+    }
+    const record = { releases: 0 }
+    quad.material.addEventListener('dispose', () => record.releases++)
+    pages.set(quad.material, record)
+  }
+  try {
+    for (const level of ['high', 'low', 'medium']) {
+      g.setQuality(level)
+      g.update(camera)
+      assert.ok(depth.update(renderer, camera) > 0)
+      g.setWetness(level === 'low' ? .4 : .62)
+      const pixels = depth.update(renderer, camera)
+      assert.equal(pixels > 0, level === 'low')
+    }
+    assert.equal(pages.size, 3)
+    assert.deepEqual([...pages.values()].map(p => p.releases), [1, 1, 0])
+  } finally {
+    g.dispose()
+    depth.dispose()
+    for (const t of Object.values(textures)) t.dispose()
+  }
+  assert.deepEqual([...pages.values()].map(p => p.releases), [1, 1, 1])
 })
 
 test('depth works on a WebGL2 backend with half float targets alone', () => {

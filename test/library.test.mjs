@@ -1,4 +1,6 @@
-// Modified to include the field way presets.
+// GroundsJS, https://github.com/maxliebscher/GroundsJS
+// SPDX-FileCopyrightText: 2026 Max Liebscher
+// SPDX-License-Identifier: Apache-2.0
 import { Mesh, NoColorSpace, PerspectiveCamera, SRGBColorSpace, Texture } from 'three'
 import { bakeLayer } from '../src/surfaces/bake.js'
 import test from 'node:test'
@@ -640,4 +642,44 @@ test('baked footing follows actual triangle vertices and releases the water and 
     item.addEventListener('dispose',()=>disposed++)
   g.dispose()
   assert.equal(disposed,3)
+})
+
+test('a bake reuses one output across texels without retaining optional coverage', () => {
+  for (const source of [getSurface('largeTerrazzo'), getSurface('terrazzo'), getSurface('pebbles'),
+    groundPresets.fieldRoad.layers[0].surface]) {
+    const outputs = new Set()
+    const surface = { ...source, pitch: .01, paint(x, z, step, out) {
+      const sample = source.paint(x, z, step, out)
+      outputs.add(sample)
+      assert.equal(sample, out, source.name)
+      assert.deepEqual(sample, source.paint(x, z, step))
+      return sample
+    } }
+    const map = bakeLayer({ surface, scale: 1, sin: 0, cos: 1 }, [.4, .16], [0, 0])
+    map.dispose()
+    assert.equal(outputs.size, 1)
+  }
+  const surface = { pitch: 1, dataMap: true, relief: 1, paint(x, z, step, out) {
+    if (x < 0) out.coverage = 1
+    return Object.assign(out, { rgb: 0, gain: 1, depth: -.25 })
+  } }
+  const map = bakeLayer({ surface, scale: 1, sin: 0, cos: 1 }, [2, 1], [0, 0])
+  assert.deepEqual([...map.image.data], [0, 0, 0, 255, 0, 0, 0, 64])
+  map.dispose()
+})
+
+test('wide pebble bakes finish a cache strip before wrapping, with the same texel order in memory', () => {
+  const bed = getSurface('pebbles'), rows = []
+  const surface = { ...bed, pitch: .1, paint(x, z, step, out) {
+    if (z !== rows.at(-1)?.z) rows.push({ z, start: x })
+    assert.ok(x - rows.at(-1).start < 512 * bed.clods.cell)
+    return bed.paint(x, z, step, out)
+  } }
+  const layer = { surface, scale: .25, cos: 1, sin: 0 }
+  const map = bakeLayer(layer, [20, .1], [0, 0])
+  const reference = bakeLayer({ ...layer, surface: { ...bed, pitch: .1, bakeStrip: undefined } }, [20, .1], [0, 0])
+  try {
+    assert.ok(rows.length > map.image.height)
+    assert.deepEqual(map.image.data, reference.image.data)
+  } finally { map.dispose(); reference.dispose() }
 })
