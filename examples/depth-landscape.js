@@ -25,7 +25,7 @@ void buriedTilth(vec2 p,inout Surface s){
 // World anchors keep the walker independent of ripple direction.
 export const trail = `
 void walkedSand(vec2 p,inout Surface s){
-  windRipples(p,s);
+  sandSurface(p,s);
   vec2 ground=gWp.xz;
   float stride=.69;
   float i=floor(ground.x/stride+.5);
@@ -72,7 +72,7 @@ void walkedSand(vec2 p,inout Surface s){
 export function sandOnSetts(channel) {
   return `
 void dustSetts(vec2 p,inout Surface s){
-  settledSetts(p,s);
+  cobblesSurface(p,s);
   vec2 uv=(gWp.xz-gBox.xy)/gBox.zw;
   // Bring both taps parallel to the shared sheet edge before they
   // would clamp to a different sample on either side.

@@ -8,8 +8,10 @@ import { createGroundDepth, createSurfaces, getSurface } from '../src/index.js'
 import * as nodes from '../src/nodes/index.js'
 import * as standard from '../src/index.js'
 import { catalogueChecks, shotList, livingScene, livingShots } from '../examples/compare-nodes/living.js'
+import * as landscape from '../examples/depth-landscape.js'
 import { createBlades } from '../src/blades.js'
 import { cell } from '../src/surfaces/bake.js'
+import { profiles } from '../src/depth/structure.js'
 import { surfaceNames } from '../src/surfaces/index.js'
 import { readRecipe } from '../src/nodes/recipe.js'
 import { build, maps } from './nodes/build.mjs'
@@ -326,4 +328,16 @@ test('camera motion reuses occupied and empty fields until they are discarded', 
     assert.equal(heights, 0)
     assert.equal(sites, 0)
   } finally { fields.dispose() }
+})
+
+test('the depth landscape finishes wrap entry points that exist', () => {
+  const finishes=[['sand',landscape.trail],['slabs',landscape.blownSand],['cobbles',landscape.sandOnSetts('r')],
+    ['tilth',landscape.fieldMargin],['rammedEarth',landscape.tyreBed]]
+  for(const [name,finish] of finishes){
+    const recipe={...getSurface(name),verge:true,depthFinish:finish}
+    const code=recipe.glsl+profiles([{surface:recipe}])
+    const calls=[...finish.matchAll(/^\s*(\w+)\(\w+,\s*s\);/gm)].map(m=>m[1])
+    assert.ok(calls.length,name)
+    for(const call of calls) assert.match(code,new RegExp(`void ${call}\\s*\\(`),`${name} calls ${call}`)
+  }
 })
