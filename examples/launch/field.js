@@ -25,11 +25,18 @@ export function noiseMap() {
   return map
 }
 
+// The opening descent and the contact map share this fixed landing bed.
+// Its height is part of the framing of the shot.
+function landing(x,z) {
+  return .065*(swellNoise(x*.31,z*.58,761)-.5)+.014*(swellNoise(x*.9,z*1.8,765)-.5)+
+    .013*(ease(.19,.81,swellNoise(x*5-2*z,z*7+4*x,1579))-.5)
+}
+
 // The physical plane and every contact read this same piece of ground.
 export function profile({name,surface}) {
   if(name==='thaw')return thawGround
   if(name==='play'||name==='run')return createGrounds({height:courseHeight})
-  const swell=getSurface(surface).swell ?? (()=>0)
+  const swell=name==='snow'?landing:getSurface(surface).swell ?? (()=>0)
   const flat=name==='pack'
   return createGrounds({
     seed:23,uneven:flat||name==='play'?0:name==='rain'?.001:.009,

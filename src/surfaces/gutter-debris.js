@@ -11,9 +11,11 @@ export function gutterDebris([width,height],[cx,cz],at) {
   if (x0>1 || x0+width< -1.3 || z0>1 || z0+height< -2) return null
   const positions=[], colors=[], color=new Color()
   function place(shape,x,y,z,w,h,d,angle) {
-    const points=shape.attributes.position.array
+    const points=shape.attributes.position.array, indices=shape.index?.array
+    const count=indices?.length ?? points.length/3
     const c=Math.cos(angle), s=Math.sin(angle)
-    for (let k=0;k<points.length;k+=3) {
+    for (let i=0;i<count;i++) {
+      const k=3*(indices ? indices[i] : i)
       const u=points[k]*w, v=points[k+2]*d
       positions.push(x+c*u+s*v,y+points[k+1]*h,z-s*u+c*v)
       // Dust clings to the upper fracture faces. Keep the underside
@@ -94,7 +96,7 @@ export function gutterDebris([width,height],[cx,cz],at) {
   }
   crust.dispose()
   chip.dispose()
-  const bar=new BoxGeometry().toNonIndexed()
+  const bar=new BoxGeometry()
   if (x0<.28 && x0+width>.68 && z0< -1.05 && z0+height>-.51) {
     // Side rails capture the ends of the transverse bars. Their
     // polished lips stand just above the rusted recessed bearing.

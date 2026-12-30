@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+import { LIGHTS } from '../lighting.js'
 const common = /* glsl */ `
 uniform sampler2D field,offsets;
 uniform float spacing,phase,extent;
@@ -82,6 +83,8 @@ export const vertex = /* glsl */ `
 #include <common>
 #include <shadowmap_pars_vertex>
 uniform sampler2D skin;
+uniform float spacing;
+varying vec3 flowNormal;
 varying vec3 world;
 varying vec2 st;
 varying vec4 layer;
@@ -95,8 +98,15 @@ void main(){
  world.y+=.024*lip-.087*(1.-smoothstep(.012,.063,layer.y));
  #endif
  layer.xy=vec2(layer.y,layer.x-layer.y);
- vec4 worldPosition=vec4(world,1.),mvPosition=viewMatrix*worldPosition;
- vec3 transformedNormal=mat3(viewMatrix)*vec3(0.,1.,0.);
+ flowNormal=vec3(0.,1.,0.);
+ #ifdef USE_SHADOWMAP
+ vec2 e=vec2(1./n,0.);
+ float dx=texture2D(skin,st+e).x-texture2D(skin,st-e).x;
+ float dz=texture2D(skin,st+e.yx).x-texture2D(skin,st-e.yx).x;
+ flowNormal=normalize(vec3(-dx,2.*spacing,-dz));
+ #endif
+ vec4 worldPosition=modelMatrix*vec4(world,1.),mvPosition=modelViewMatrix*vec4(world,1.);
+ vec3 transformedNormal=normalMatrix*flowNormal;
  #include <shadowmap_vertex>
  gl_Position=projectionMatrix*mvPosition;
 }`
@@ -106,6 +116,8 @@ export const fragment =
 #include <common>
 uniform sampler2D skin;
 uniform sampler2D contact, aggregateMap;
+uniform mat4 modelViewMatrix;
+${LIGHTS}
 #include <packing>
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
@@ -169,23 +181,26 @@ void main(){
  slope.x+=trail*(.32+.35*groove.x);
  base*=1.-.52*trail;
  vec3 N=normalize(vec3(-slope.x,1.,-slope.y));
- vec3 L=normalize(vec3(.93,.72,-.48)),V=normalize(cameraPosition-world);
- float spec=max(0.,dot(N,normalize(L+V)));
+ vec3 L=groundSun,V=groundEye(world);
+ vec3 sceneSky=groundFill(world,N);
+ vec3 highlights=sceneActive?sunlight:vec3(1.);
+ float spec=max(0.,dot(N,groundHalf(L+V)));
  float steep=smoothstep(.25,.68,length(slope));
  float visibility=getShadowMask();
- vec3 sun=visibility*vec3(1.12,1.05,.95)*max(0.,dot(N,L));
+ vec3 sun=visibility*sunlight*max(0.,dot(N,L));
  float bounce=.77+.39*max(0.,dot(N,normalize(vec3(-.69,.75,.32))));
- vec3 lit=base*(vec3(.58,.65,.79)*bounce+sun)*(1.-.32*smoothstep(.015,.14,a.z));
- lit+=film*wet*steep*visibility*.29*pow(spec,175.);
- lit+=film*wet*visibility*.066*pow(spec,135.);
+ vec3 lit=base*(sceneSky*bounce+sun)*(1.-.32*smoothstep(.015,.14,a.z));
+ lit+=highlights*film*wet*steep*visibility*.29*pow(spec,175.);
+ lit+=highlights*film*wet*visibility*.066*pow(spec,135.);
  vec3 reflected=reflect(-V,normalize(vec3(-.06*groove.x,1.,-.06*groove.y)));
  vec3 sky=mix(vec3(.13,.116,.099),vec3(.32,.425,.553),smoothstep(.05,.29,reflected.y));
  sky+=.066*smoothstep(.55,.78,noise(reflected.xz*17.));
+ if(sceneActive) sky*=sceneSky;
  lit=mix(lit,sky*(.58+.42*visibility),pool*(.11+.44*pow(1.-max(V.y,0.),4.)));
  lit*=1.-shadow*.74;
  #ifdef BANKS
  // Let the ground carry the last centimetres of film.
- lit=mix(vec3(.063,.048,.036)*(.61+visibility*.53),lit,smoothstep(.012,.091,a.x));
+ lit=mix(vec3(.063,.048,.036)*(sceneActive ? sceneSky+sun*.53 : vec3(.61+visibility*.53)),lit,smoothstep(.012,.091,a.x));
  #endif
  gl_FragColor=vec4(lit,1.);
  #include <tonemapping_fragment>

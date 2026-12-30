@@ -65,7 +65,7 @@ function plate(i, j, x, z, seed, jitter) {
 
 // Secondary contraction divides a dry slab across a tensile axis.
 // Retain the intersection points on both faces so their tears meet.
-function splitPlate(poly, angle, bend) {
+function splitPlate(poly, angle, bend, detail) {
   const cuts = []
   const x = Math.cos(angle), z = Math.sin(angle)
   const halves = [[], []]
@@ -90,7 +90,7 @@ function splitPlate(poly, angle, bend) {
     const offset = bend * Math.min(.058, clearance * .27)
     const [a, b] = cuts
     const length = Math.hypot(a[0] - b[0], a[1] - b[1])
-    const count = Math.ceil(length * 8)
+    const count = Math.ceil(length * 8 * detail)
     const tear = []
     for (let k = 1; k < count; k++) {
       const t = k / count
@@ -110,13 +110,13 @@ function splitPlate(poly, angle, bend) {
 
 // Stress is relieved by each fracture. A thin deposit can fail again,
 // turning across the previous joint and terminating at its free edge.
-function fracture(poly, angle, stress, bend, generation = 0) {
+function fracture(poly, angle, stress, bend, detail, generation = 0) {
   if (stress < .49 || generation === 3) return [poly]
   const x = poly.reduce((sum, p) => sum + p[0], 0) / poly.length
   const z = poly.reduce((sum, p) => sum + p[1], 0) / poly.length
-  const halves = splitPlate(poly.map(([u, v]) => [u - x, v - z]), angle, bend)
+  const halves = splitPlate(poly.map(([u, v]) => [u - x, v - z]), angle, bend, detail)
   return halves.flatMap((part, i) => fracture(part.map(([u, v]) => [u + x, v + z]),
-    angle + 1.37 + .46 * bend + .41 * i, stress * (i ? .52 : .72), .5 - bend * .62, generation + 1))
+    angle + 1.37 + .46 * bend + .41 * i, stress * (i ? .52 : .72), .5 - bend * .62, detail, generation + 1))
 }
 
 // Peel the red skin along its receding wet front. The mesh follows
@@ -172,21 +172,33 @@ export function bankSkin(at, age, material) {
 
 // Differential contraction through the thickness bends the skin. Keep a thin
 // return under the rim so grazing light can reach the sediment beneath it.
-export function flakes(size, centre, height, _overview, _grid, quality, groundMaterial, coverage, clay = false) {
+export function flakes(size, centre, height, _overview, _grid, quality, groundMaterial, coverage, clay = false, bed) {
+  const { cos = 1, sin = 0, scale = 1 } = bed?.layer ?? {}
+  // Subdivide by area in the layer frame. A small bed gets the full
+  // curled rim. On larger sites spend the same budget on longer edges,
+  // then leave sub-texel tears to the continuous fracture recipe.
+  const area = clay ? size[0] * size[1] / (scale * scale) : 0
+  if (clay && (area > 36 * 36 || Math.max(...size) > 64 * scale)) return null
+  const detail = area > 96 ? 96 / area : 1
   const stamp = quality === 'low' ? null : contacts(groundMaterial, size[0], size[1], quality)
   const pitch = clay ? .49 : .225
   const seed = clay ? 239 : 736
-  const high = quality === 'high'
+  const high = quality === 'high' && area <= 320
   const stride = high ? 3 : 2
   const positions = [],
     state = [],
     indices = []
   const left = centre[0] - size[0] / 2,
     top = centre[1] - size[1] / 2
-  for (let i = Math.floor(left / pitch); i < (left + size[0]) / pitch; i++) {
-    for (let j = Math.floor(top / pitch); j < (top + size[1]) / pitch; j++) {
+  const u0 = (centre[0] * cos + centre[1] * sin) / scale
+  const v0 = (centre[1] * cos - centre[0] * sin) / scale
+  const uSpan = (Math.abs(cos) * size[0] + Math.abs(sin) * size[1]) / (2 * scale)
+  const vSpan = (Math.abs(cos) * size[1] + Math.abs(sin) * size[0]) / (2 * scale)
+  for (let i = Math.floor((u0 - uSpan) / pitch); i < (u0 + uSpan) / pitch; i++) {
+    for (let j = Math.floor((v0 - vSpan) / pitch); j < (v0 + vSpan) / pitch; j++) {
       const [x, z, d, t] = site(i, j, seed), X = x * pitch, Z = z * pitch
-      if (X < left || X > left + size[0] || Z < top || Z > top + size[1]) continue
+      const wx = scale * (X * cos - Z * sin), wz = scale * (Z * cos + X * sin)
+      if (wx < left || wx > left + size[0] || wz < top || wz > top + size[1]) continue
       const loss = clay ? stripping(X, Z) : 0
       if (clay && t < loss) continue
       if (coverage && d > coverage(X, Z)) continue
@@ -198,7 +210,7 @@ export function flakes(size, centre, height, _overview, _grid, quality, groundMa
         const [a, b] = corners[(k + 1) % corners.length]
         // Trace the warped joint between corners before lifting its lip.
         if (clay) {
-          const count = Math.ceil(Math.hypot(a - u, b - v) * pitch / .061)
+          const count = Math.ceil(Math.hypot(a - u, b - v) * pitch * detail / .061)
           return Array.from({ length: count }, (_, n) =>
             [u + (a - u) * n / count, v + (b - v) * n / count])
         }
@@ -209,9 +221,12 @@ export function flakes(size, centre, height, _overview, _grid, quality, groundMa
           [u, v]
         ]
       })
-      const dry = (.12 + .88 * d) * (.35 + noise(X * .93, Z * .93, 735))
+      const dry = (.12 + .88 * d) * (.35 + noise(X * .93, Z * .93, 735)) *
+        (bed ? 1.31 * bed.stress(wx, wz) : 1)
       const stress = dry + .82 * loss + .41 * Math.max(0, .63 - scour)
-      const pieces = clay ? fracture(poly, 6.28 * t, high ? stress : Math.min(.83, stress), high ? 2 * d - 1 : 0) : [poly]
+      const pieces = clay
+        ? fracture(poly, 6.28 * t, high ? stress : Math.min(.68, stress), high ? 2 * d - 1 : 0, detail)
+        : [poly]
       const split = pieces.length > 1
       for (const piece of pieces) {
         const ox = split ? piece.reduce((sum, p) => sum + p[0], 0) / piece.length : 0
@@ -228,10 +243,10 @@ export function flakes(size, centre, height, _overview, _grid, quality, groundMa
               u = px - .012 * Math.sin(13 * v + 4 * u) - .003 * Math.sin(77 * v)
               v = pz - .02 * Math.sin(9 * u + 2 * v) - .004 * Math.sin(55 * u)
             }
-            u = Math.max(left, Math.min(left + size[0], u))
-            v = Math.max(top, Math.min(top + size[1], v))
-            positions.push(u, height(u, v) + lift, v)
-            state.push(-gain, 0, 0, .5)
+            const a = Math.max(left, Math.min(left + size[0], scale * (u * cos - v * sin)))
+            const b = Math.max(top, Math.min(top + size[1], scale * (v * cos + u * sin)))
+            positions.push(a, height(a, b) + scale * lift, b)
+            state.push(-gain, 0, bed ? r : 0, .5)
             return
           }
           const a = Math.max(left, Math.min(left + size[0], px + .029 * (noise(px * 10, pz * 10, 782) - .5)))
@@ -280,9 +295,9 @@ export function flakes(size, centre, height, _overview, _grid, quality, groundMa
           const dx = positions[b] - positions[a], dz = positions[b + 2] - positions[a + 2]
           const length = Math.sqrt(dx * dx + dz * dz)
           if (length < .002) continue
-          const radius = (clay ? .044 : .032) + .47 * length
+          const radius = (clay ? .044 * scale : .032) + .47 * length
           stamp(positions[a] + dx * .5 - left, positions[a + 2] + dz * .5 - top,
-            radius, (clay ? .049 : .033) / radius, dx / length, dz / length)
+            radius, (clay ? .049 * scale : .033) / radius, dx / length, dz / length)
         }
         // A torn tip falls into the gap below the curled sheet. Build
         // after the rim so the extra vertices never interrupt its stride.

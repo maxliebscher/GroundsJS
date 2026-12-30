@@ -34,9 +34,6 @@ export function flagDebris([w,h],[cx,cz],at,flag) {
     color.setHex(husk ? 0xb49051 : d<.54 ? 0x574532 : 0x838071)
     mesh.setColorAt(mesh.count++,color.multiplyScalar(.45+.93*b))
   }
-  // Surface dressings dispose their geometry and material. Release
-  // the two instanced attributes with the geometry as well.
-  mesh.geometry.addEventListener('dispose',()=>mesh.dispose())
   mesh.castShadow=mesh.receiveShadow=true
   return mesh
 }

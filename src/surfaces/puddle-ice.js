@@ -50,7 +50,7 @@ void puddleIceSurface(vec2 p, inout Surface s) {
   s.colour=mix(mix(vec3(.12,.115,.104),vec3(.43,.51,.56),cloud.r),vec3(.7,.79,.81),frost);
   s.colour*=.82+.36*crystal.g;
   // Air lenses caught below a lifted plate and long tensile seams.
-  vec3 ray=refract(normalize(gWp-cameraPosition),vec3(0.,1.,0.),1./1.31);
+  vec3 ray=refract(-gV,vec3(0.,1.,0.),1./1.31);
   vec2 travel=ray.xz/max(.5,-ray.y);
   // A thin shelf shows the silty bed. Deeper, compacted pockets
   // scatter more light and displace the bed further than trapped air.
@@ -70,6 +70,18 @@ void puddleIceSurface(vec2 p, inout Surface s) {
   // A narrow pocket of sediment under one side of the open seam.
   float wetLip=smoothstep(.002,.008,seam)*(1.-smoothstep(.008,.025,seam));
   s.colour*=1.-.52*wetLip*smoothstep(.32,.68,cloud.b)*(1.-smoothstep(.003,.009,gFp));
+  // A trapped lens can be smaller than its filter kernel. Conserve
+  // its area as it softens. The unresolved edge broadens the reflection
+  // instead of bending the whole sheet by more than the lens radius.
+#if LEVEL > 1
+  float blur=smoothstep(.004,.012,gFp);
+  float support=radius/(radius+5.*gFp);
+  gas*=mix(1.,support*support,blur);
+  float airSpread=(.00005+.019*gas)*blur;
+  float bend=1.-blur;
+#else
+  float bend=1.;
+#endif
   float bevel=gas*smoothstep(radius*.4,radius,lens);
   float satellite=length(radial+vec2(.14,-.11));
   gas=max(gas,(1.-smoothstep(.022,.058+gFp*5.,satellite))*smoothstep(.82,.98,bubble.w)*.82);
@@ -77,7 +89,11 @@ void puddleIceSurface(vec2 p, inout Surface s) {
   s.colour=mix(s.colour,vec3(.91,.97,1.),white);
   s.rough=.09+.26*frost+.12*cloud.b;
   s.slope+=(grain.rg-.5)*(.025+.14*frost);
-  s.slope+=bevel*.17*radial/radius;
+  s.slope+=bend*bevel*.17*radial/radius;
+#if LEVEL > 1
+  float shellWidth=s.rough*s.rough;
+  s.rough=sqrt(sqrt(shellWidth*shellWidth+airSpread));
+#endif
   s.colour*=1.-bevel*.29*smoothstep(-radius,radius,radial.x+radial.y);
   float nearIce=1.-smoothstep(.0012,.0045,gFp);
   if(nearIce>0.){
@@ -106,5 +122,8 @@ void puddleIceSurface(vec2 p, inout Surface s) {
     s.slope+=nearIce*(crystal.gb-.5)*(.24*line+.052*pocket);
   }
   s.pores=.02;
+#ifdef LIVING_WET
+  s.wets=0.;
+#endif
 }`
 }

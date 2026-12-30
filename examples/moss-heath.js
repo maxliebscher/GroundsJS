@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as T from 'three'
 import { hash4 } from '../src/hash.js'
+import { readField } from '../src/material.js'
 import { swellNoise } from '../src/surfaces/base.js'
 import { meshHeight } from './moss-fringe.js'
 
@@ -127,13 +128,14 @@ export function wool(ground,size){
   const lip=meshHeight(ground,size)
   const pose=new T.Object3D(), tint=new T.Color()
   const map=ground.uniforms.gDeposit.value.image
+  const samples=readField(ground.uniforms.gDeposit.value)
   const span=size>3 ? 4.1 : 1.15
   const scale=size>3 ? 1 : .58
   for(let i=0;i<24000 && mesh.count<9600;i++){
     const [a,b,c,d]=hash4(i,0,4110)
     const x=span*(a-.5),z=span*(b-.49)
     const k=Math.floor((z/size+.5)*map.height)*map.width+Math.floor((x/size+.5)*map.width)
-    if(map.data[k*4]<.36+.32*d) continue
+    if(samples[k*4]<.36+.32*d) continue
     const y=lip(x,z)
     const slope=(lip(x,z+.022)-y)/.022
     const wind=swellNoise(4*x,6*z,142)

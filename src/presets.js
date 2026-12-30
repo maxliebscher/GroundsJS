@@ -62,11 +62,11 @@ function tyreWear(x, z) {
 export const groundPresets = {
   tractorTrack,
   rutPools,
-  fieldRoad: fieldRoad(winterVerge),
-  leafMud: leafMud(winterVerge),
-  meadowTrack: meadowTrack(winterVerge),
+  fieldRoad: () => fieldRoad(winterVerge),
+  leafMud: () => leafMud(winterVerge),
+  meadowTrack: () => meadowTrack(winterVerge),
   fieldPanels,
-  campGround: campGround(),
+  campGround,
   abandonedSlabRoad: {
     layers: [
       'roadSlabs',
@@ -180,4 +180,18 @@ export const groundPresets = {
     wear: lanes,
     weather: { seed: 823, moisture: 0.35, soil: 0.43, sand: 0.11, weeds: 0.81, litter: 0.34 },
   },
+}
+
+// Keep the same enumerable keys and one shared recipe per key, without
+// tracing wheels and footprints just to list the available presets.
+for (const [name, build] of Object.entries(groundPresets)) {
+  if (typeof build !== 'function') continue
+  let value, ready = false
+  Object.defineProperty(groundPresets, name, {
+    get() {
+      if (!ready) { value = build(); ready = true }
+      return value
+    },
+    set(next) { value = next; ready = true },
+  })
 }

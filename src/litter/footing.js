@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Updated root hits to reuse the supplied normal.
 // Bin the projected triangles once. A vertical query returns the highest
 // crossing above the substrate, without turning loose litter into solid steps.
 export function rootFooting(ground, geo, end, cx, cz) {
@@ -43,7 +44,9 @@ export function rootFooting(ground, geo, end, cx, cz) {
       if(out){
         const nx=(uz*vy-uy*vz)/det,nz=(uy*vx-ux*vy)/det
         const norm=Math.hypot(nx,1,nz)
-        out.normal=[nx/norm,1/norm,nz/norm]
+        out.normal[0]=nx/norm
+        out.normal[1]=1/norm
+        out.normal[2]=nz/norm
         out.kind='wood'
         out.hard=true
         out.depth=0

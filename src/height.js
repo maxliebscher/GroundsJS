@@ -226,9 +226,11 @@ export function createGrounds({paths=[],areas=[],walks=[],standing=[],uneven=0,h
  }
  const scratch={}
  function at(x,z){return sample(x,z,scratch).y}
- function normal(x,z,step=.035){
+ // Surface queries pass their reusable result through to the height field.
+ function normal(x,z,step=.035,out=[]){
    const u=at(x-step,z)-at(x+step,z),v=at(x,z-step)-at(x,z+step),l=hypot(u,2*step,v)
-   return [u/l,2*step/l,v/l]
+   out[0]=u/l;out[1]=2*step/l;out[2]=v/l
+   return out
  }
  // Apply only once per build. Repeated calls use the source positions without accumulating displacements.
  function apply(geometry,{absolute=false,attribute=null}={}){

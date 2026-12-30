@@ -24,7 +24,7 @@ import {createGrounds} from '../src/height.js'
 import {loadTextures} from '../src/textures.js'
 performance.mark('litter-modules')
 const params=new URLSearchParams(location.search)
-const densities={crossing:460,roots:28,ivy:790,autumn:320,drift:790,needles:1280,mulch:910,verge:460,wall:4700}
+const densities={forest:45,shingle:96,crossing:460,roots:28,ivy:790,autumn:320,drift:790,needles:1280,mulch:910,verge:460,wall:4700}
 const bedMenu=document.getElementById('bed')
 for(const key of Object.keys(densities)) bedMenu.add(new Option(key[0].toUpperCase()+key.slice(1),key))
 bedMenu.value='autumn'
@@ -457,69 +457,10 @@ camera.lookAt(0,0,0)
 if(view==='eye'){camera.fov=38;camera.updateProjectionMatrix()}
 if(view==='far'){camera.zoom=1.85;camera.updateProjectionMatrix()}
 camera.updateMatrixWorld()
-ground.update(camera)
-// The study camera never moves. Retain every piece whose bounding
-// sphere or swept sun shadow can reach the photographed area. Compact
-// each LOD independently because its bounds include different details.
-const frustum=new T.Frustum(), vp=new T.Matrix4()
-const light=sun.position.clone().normalize()
-const sphere=new T.Sphere(),transform=new T.Matrix4()
-const spare=new T.Matrix4(), tint=new T.Color()
-ground.group.updateMatrixWorld()
-function compact(mesh){
-  if(!mesh.isInstancedMesh||!mesh.parent.isLOD) return
-  // A tile straddling a distance threshold used to submit full six-ring
-  // maple blades even for distant crumbs. Split paired instances by
-  // their projected length once, after taking the full print impression.
-  const projected=bedType==='autumn'
-  const fine=mesh===mesh.parent.children[0]
-  if(projected) mesh.parent.autoUpdate=false
-  const geo=mesh.geometry
-  if(!geo.boundingSphere) geo.computeBoundingSphere()
-  let keep=0
-  for(let i=0;i<mesh.instanceMatrix.count;i++){
-    mesh.getMatrixAt(i,transform)
-    transform.premultiply(mesh.matrixWorld)
-    if(projected){
-      const m=transform.elements,c=camera.matrixWorldInverse.elements
-      const depth=-(c[2]*m[12]+c[6]*m[13]+c[10]*m[14]+c[14])
-      const pixels=Math.hypot(m[0],m[1],m[2])*innerHeight*camera.projectionMatrix.elements[5]*.5
-      if(fine!==(pixels>42*depth)) continue
-    }
-    sphere.copy(geo.boundingSphere).applyMatrix4(transform)
-    // Include neighbouring shadow taps and the biased receiver position.
-    sphere.radius+=.035
-    // All nine study beds lie above -0.25 m. Clip the shadow ray
-    // against each expanded frustum plane down to that depth.
-    let enter=0,exit=Math.max(0,(sphere.center.y+sphere.radius+.25)/light.y)
-    for(const plane of frustum.planes){
-      const d=plane.distanceToPoint(sphere.center)+sphere.radius
-      const slope=plane.normal.dot(light)
-      if(slope>0) exit=Math.min(exit,d/slope)
-      else if(slope<0) enter=Math.max(enter,d/slope)
-      else if(d<0) exit=-1
-      if(exit<enter) break
-    }
-    if(exit<enter) continue
-    if(keep!==i){
-      // Swap culled leaves to the tail so a wider window can recover them.
-      mesh.getMatrixAt(keep,spare)
-      mesh.getColorAt(keep,tint)
-      mesh.instanceMatrix.copyAt(keep,mesh.instanceMatrix,i)
-      mesh.instanceColor.copyAt(keep,mesh.instanceColor,i)
-      mesh.setMatrixAt(i,spare)
-      mesh.setColorAt(i,tint)
-    }
-    keep++
-  }
-  mesh.count=keep
-  mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
-  if(projected) mesh.visible=keep>0
-  mesh.boundingSphere=null
-}
+ground.setSun(sun.position)
 function draw(){
-  frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-  ground.group.traverse(compact)
+  // Update the complete placement, including the fitted level and leaf age.
+  ground.update(camera)
   renderer.shadowMap.needsUpdate=true
   renderer.render(scene,camera)
 }

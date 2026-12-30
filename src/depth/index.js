@@ -1,7 +1,12 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-import { DataTexture, FloatType, LinearFilter, MeshDepthMaterial, RGBADepthPacking, PlaneGeometry, RGBAFormat, Vector3 } from 'three'
+import { DataTexture, DataUtils, FloatType, HalfFloatType, LinearFilter, MeshDepthMaterial, RGBADepthPacking, PlaneGeometry, RGBAFormat, Vector3 } from 'three'
+import { LINEAR_FIELD } from '../shading.js'
+import { clodNormal, clodProjection, flatGrit } from '../scatter.js'
+import { surfaceDetails } from '../surfaces.js'
+import { ownerOf } from '../ownership.js'
+import { qualitySettings } from '../quality.js'
 import { terrainSky, scatterSky } from './horizon.js'
 import { fracture } from './fracture.js'
 import { jointSprigs } from './sprigs.js'
@@ -17,23 +22,23 @@ function terrain(geometry, box) {
   for(let i=0;i<p.count;i++) if(p.getZ(i)===p.getZ(0)) w++
   const h=p.count/w
   if(w<2 || !Number.isInteger(h) || h<2) throw new Error('Depth requires a regular surface mesh')
-  const data=new Float32Array(w*h*4), state=new Float32Array(w*h*4)
+  const data=new Float32Array(w*h*4), state=new Uint16Array(w*h*4)
   for(let i=0;i<p.count;i++){
     const x=Math.round((p.getX(i)-box.x)/box.z*(w-1)), z=Math.round((p.getZ(i)-box.y)/box.w*(h-1))
     const j=4*(x+z*w)
     data[j]=p.getY(i)
     data[j+1]=normal.getX(i)
     data[j+2]=normal.getZ(i)
-    for(let k=0;k<4;k++) state[j+k]=s.array[i*4+k]
+    for(let k=0;k<4;k++) state[j+k]=DataUtils.toHalfFloat(s.array[i*4+k])
   }
   terrainSky(data,w,h,box.z/(w-1),box.w/(h-1))
-  function texture(bytes){
-    const map=new DataTexture(bytes,w,h,RGBAFormat,FloatType)
-    map.minFilter=map.magFilter=LinearFilter
+  function texture(bytes,type){
+    const map=new DataTexture(bytes,w,h,RGBAFormat,type)
+    if(type===HalfFloatType) map.minFilter=map.magFilter=LinearFilter
     map.needsUpdate=true
     return map
   }
-  return {map:texture(data),state:texture(state)}
+  return {map:texture(data,FloatType),state:texture(state,HalfFloatType)}
 }
 
 const common = `
@@ -55,6 +60,7 @@ float displaced(vec2 p){return 1.-smoothstep(.42,1.7,max(ring(p),dAltitude*.55))
 `
 
 const vertex = `
+${LINEAR_FIELD}
 uniform vec4 gBox;
 uniform sampler2D dTerrain,dState;
 vec2 focus(vec2 unit){
@@ -68,7 +74,7 @@ vec2 terrainUv(vec2 p){
   return ((p-gBox.xy)/gBox.zw*(n-1.)+.5)/n;
 }
 vec4 baseAt(vec2 p){
-  return textureLod(dTerrain,terrainUv(p),0.);
+  return linearField(dTerrain,terrainUv(p));
 }
 `
 
@@ -88,15 +94,21 @@ void readDepth(vec2 p, vec3 V, float fp, inout Surface s){
   float relief=1.-displaced(p);
   vec2 ray=V.xz/max(.16,V.y);
   if(relief>0.){
-    float above=.008;
-    for(int i=1;i<=dRaySteps;i++){
+    float above=0.;
+    for(int i=0;i<=dRaySteps;i++){
       float y=.008-float(i)*.004;
       float delta=y-heightAt(p+ray*y,levelsAt(p+ray*y,fp));
       if(delta<=0.){
-        float hit=(y+.004*delta/(delta-above))*relief*fade;
+        float hit=y;
+        if(i>0) hit+=.004*delta/(delta-above);
+        hit*=relief*fade;
         p+=ray*hit;
-        vec4 clip=projectionMatrix*viewMatrix*vec4(gWp+V*hit/max(.16,V.y),1.);
+        vec4 clip=projectionMatrix*vec4(-vViewPosition+normalize(vViewPosition)*hit*length(modelViewMatrix[0].xyz)/max(.16,V.y),1.);
+#ifdef USE_REVERSED_DEPTH_BUFFER
+        gl_FragDepth=clip.z/clip.w;
+#else
         gl_FragDepth=.5+.5*clip.z/clip.w;
+#endif
         p=clamp(p,gBox.xy,gBox.xy+gBox.zw);
         t=levelsAt(p,fp);
         break;
@@ -132,26 +144,38 @@ void readDepth(vec2 p, vec3 V, float fp, inout Surface s){
   float corner=dot(max(vec2(0.),diagonals),vec2(.118))/e;
   occlusion=.61*occlusion+.47*cavity+.52*corner;
   float shade=0.;
+#if NUM_DIR_LIGHTS > 0
   for(int j=1;j<=dRaySteps/2;j++){
     float u=float(j*j)*.0025;
     float rise=heightAt(p+gSun.xz*u,levelsAt(p+gSun.xz*u,fp))-c.a-gSun.y*u;
     shade=max(shade,smoothstep(.0004,.001+.07*u,rise));
   }
+#endif
   float moisture=clamp(gWet+gI.g,0.,1.);
   float soaked=smoothstep(.15,.76,moisture);
+#ifndef LIVING_WET
   dFilm=fade*smoothstep(.38,.95,moisture-.12*s.pores+.11*wash.r);
+#endif
   float level=mix(-.029,-.002,smoothstep(.61,1.,moisture));
   level-=clamp(gWp.y-c.a*displaced(p),-.012,.028);
   level+=.014*(wash.g-.5);
   float water=max(0.,level-c.a);
   dPool=fade*soaked*smoothstep(.0,.003,water);
+#ifdef LIVING_WET
+  // Let the wetted bed own absorption. Applying the old pool tint here
+  // would feed already darkened pigment back into the pore calculation.
+  gPool=dPool*gLevel;
+#else
   c.rgb*=mix(vec3(1.),exp(-vec3(32.,21.,17.)*water),dPool);
   b.z=mix(b.z,.49,dFilm);
+#endif
   s.depth=mix(s.depth,c.a,fade);
   s.colour=mix(s.colour,c.rgb*(.82+.36*wash.b),fade);
   s.slope=mix(s.slope,.34*b.xy+.72*clamp(slope,-1.4,1.4),fade);
   s.rough=mix(s.rough,max(b.z,.42*t.y),fade);
+#ifndef LIVING_WET
   s.slope*=1.-.94*dPool;
+#endif
   // Blend a soft skylight floor into crevices instead of multiplying
   // the source AO, local horizon and direct visibility down to black.
   float sky=b.w/(1.+occlusion*1.32);
@@ -163,17 +187,30 @@ void readDepth(vec2 p, vec3 V, float fp, inout Surface s){
 `
 
 /** Attach after createSurfaces and call update after the normal ground update. */
-export function createGroundDepth(ground,{quality='high'}={}){
-  if(ground.grid) throw new Error('Depth requires a regular surface mesh')
+export function createGroundDepth(ground,options){
+  return attachDepth(ground,options,mat=>mat)
+}
+
+function checkDepth(renderer) {
+  if (renderer?.capabilities?.logarithmicDepthBuffer)
+    throw new Error('GroundsJS: ground depth requires a non-logarithmic depth buffer')
+}
+
+export function attachDepth(ground,{quality='high'}={},sourceOf,changed,prepareGeometry){
+  qualitySettings(quality)
   const n=quality==='high'?1024:quality==='medium'?768:512
-  const mesh=ground.mesh, source=mesh.geometry, material=mesh.material
-  const {map,state}=terrain(source,ground.uniforms.gBox.value)
+  const mesh=ground.mesh, details=surfaceDetails.get(mesh), material=sourceOf(mesh.material)
+  const owner=ownerOf(material)
+  if(ground.grid || !details || details.owner!==owner || owner.released)
+    throw new Error('Depth requires a regular surface mesh with its live material')
+  owner.depth?.dispose()
+  let source=mesh.geometry
+  const {map,state}=terrain(details.nearGeometry,ground.uniforms.gBox.value)
   // Ground.update charges the active mesh against a shared 495k budget
   // before submitting scatter. Leave at least 200k for bodies and shadows.
   const segments=Math.min(n/2,mesh.castShadow ? 256 : 384)
   const grid=new PlaneGeometry(2,2,segments,segments)
-  const pages=cache(ground,n,map,state), eye=new Vector3()
-  const original=material.onBeforeCompile, key=material.customProgramCacheKey
+  const pages=cache(ground,n,map,state,details), eye=new Vector3()
   const header='\n#define SPAN '+(n*.001).toFixed(5)+'\n'+common
   const uniforms={...pages.uniforms,dRaySteps:{value:12},dEye:{value:eye},dAltitude:{value:0},dTerrain:{value:map},dState:{value:state}}
   // One material may serve several batches. Keep its original shader hook.
@@ -189,30 +226,48 @@ export function createGroundDepth(ground,{quality='high'}={}){
   terrainShadow.customProgramCacheKey=()=>'ground-terrain-cast-'+n
   const litterShadow=new MeshDepthMaterial({depthPacking:RGBADepthPacking})
   const shadow=new MeshDepthMaterial({depthPacking:RGBADepthPacking})
-  const shapes=new Map(), clods=[]
+  const shapes=new Map(), clods=[], skyBatches=new WeakSet()
   const soil=ground.layers.some(l=>l.surface.clods?.soil)
     && !ground.layers.some(l=>l.surface.clods && !l.surface.clods.soil)
-  ground.group.traverse(obj=>{
+  function collect(obj){
     if(!obj.isMesh) return
     const blades=obj.parent.name==='grounds-blades'
     const litter=obj.name==='grounds-litter' || obj.name==='grounds-moss'
     const stones=obj.isInstancedMesh && (obj.parent.name==='grounds-clods' || obj.name==='grounds-stones')
-    if(stones && obj.userData.staticBed) scatterSky(map.image,ground.uniforms.gBox.value,obj)
+    if(stones && obj.userData.staticBed && !skyBatches.has(obj)){
+      scatterSky(map.image,ground.uniforms.gBox.value,obj)
+      skyBatches.add(obj)
+      map.needsUpdate=true
+    }
     if(!stones && !blades && !litter) return
     if(!blades) casters.push([obj,obj.customDepthMaterial,stones?shadow:litterShadow])
     const src=obj.geometry
     if(stones && src.index && src.attributes.fragmentKind?.getX(0)===2){
+      prepareGeometry?.(src)
       if(!shapes.has(src)) shapes.set(src,fracture(src))
       clods.push([obj,src,shapes.get(src)])
     }
-    const mat=obj.material
+    hook(sourceOf(obj.material),stones,blades)
+  }
+  function hook(mat,stones,blades){
     if(scatter.has(mat)) return
     const patch=mat.onBeforeCompile, oldKey=mat.customProgramCacheKey
     function shift(shader){
       Object.assign(shader.uniforms,uniforms)
-      shader.vertexShader=header+shader.vertexShader.replace('#include <project_vertex>',!stones?`
-        vec2 anchor=${blades?'root':'position'}.xz;
+      shader.vertexShader=header+shader.vertexShader.replace('#include <project_vertex>',blades?`
+        vec2 anchor=root.xz;
         transformed.y+=heightAt(anchor,levelsAt(anchor,0.))*displaced(anchor);
+        #include <project_vertex>`:!stones?`
+        // Shoots and flat deposits share both materials. Undo the
+        // instance scale and lean so the lift stays vertical in bed space.
+        #ifdef USE_INSTANCING
+        vec2 anchor=instanceMatrix[3].xz;
+        float lift=heightAt(anchor,levelsAt(anchor,0.))*displaced(anchor);
+        transformed+=inverse(mat3(instanceMatrix))*vec3(0.,lift,0.);
+        #else
+        vec2 anchor=position.xz;
+        transformed.y+=heightAt(anchor,levelsAt(anchor,0.))*displaced(anchor);
+        #endif
         #include <project_vertex>`:`
         vec2 anchor=instanceMatrix[3].xz;
         // Erode corners in object space, identically in the colour and depth passes.
@@ -252,8 +307,8 @@ export function createGroundDepth(ground,{quality='high'}={}){
           float bed=baseAt(foot).x+heightAt(foot,lod)*(1.-lod.z);
           bedClearance=(pointOnRock.y-bed)/max(.004,length(instanceMatrix[1].xyz));
           #include <project_vertex>`)
-      shader.fragmentShader='uniform sampler2D dSoil; varying float bedClearance;\n'+shader.fragmentShader
-        .replace('normal=normalize(normal+vec3(crumbs.gb+grit.gb-1.,0.)*.83*step(1.5,pieceKind));',`
+      shader.fragmentShader='uniform mat4 modelViewMatrix; uniform sampler2D dSoil; varying float bedClearance;\n'+shader.fragmentShader
+        .replace(clodNormal,`
           // A powder crust adheres to the broken face above the damp foot.
           vec3 crustSite=gritPoint*3.46;
           vec3 flake=texture2D(dSoil,crustSite.zy).rgb*weights.x+
@@ -276,7 +331,8 @@ export function createGroundDepth(ground,{quality='high'}={}){
           float pore=smoothstep(.57,.74,gritBed+.19*(grains.g-.5));
           float crustHeight=.0026*grains.g+.0043*flake.b-.0019*fissure
             +.0019*(gritBed-.5)-.0011*pore;
-          vec3 dx=-dFdx(vViewPosition), dy=-dFdy(vViewPosition);
+          float scale=length(modelViewMatrix[0].xyz);
+          vec3 dx=-dFdx(vViewPosition)/scale, dy=-dFdy(vViewPosition)/scale;
           vec3 tx=cross(dy,normal), ty=cross(normal,dx);
           float det=dot(dx,tx);
           vec3 ds=tx*dFdx(crustHeight)+ty*dFdy(crustHeight);
@@ -287,12 +343,7 @@ export function createGroundDepth(ground,{quality='high'}={}){
           diffuseColor.rgb*=1.+step(1.5,pieceKind)*(.79*(gritBed-.46)-.54*pore);
           roughnessFactor=mix(roughnessFactor,.64,dampFoot);
           `)
-        .replace('vec4 grit=texture2D(gMineral,gritPoint.xz*4.3);',`
-          vec3 area=cross(dFdx(gritPoint),dFdy(gritPoint));
-          vec3 weights=area*area/max(dot(area,area),1.e-24);
-          vec3 site=gritPoint*4.3;
-          vec4 grit=texture2D(gMineral,site.zy)*weights.x+
-            texture2D(gMineral,site.xz)*weights.y+texture2D(gMineral,site.xy)*weights.z;`)
+        .replace(flatGrit,clodProjection)
         .replace('#include <color_fragment>',`#include <color_fragment>
           float openSky=smoothstep(-.08,.46,bedClearance);
           diffuseColor.rgb*=mix(vec3(.29,.25,.21),vec3(1.),openSky);`)
@@ -302,16 +353,13 @@ export function createGroundDepth(ground,{quality='high'}={}){
       caster.onBeforeCompile=shift
       caster.customProgramCacheKey=()=>'ground-cast-'+stones+n+'-'+soil
     }
-    scatter.set(mat,{patch,oldKey,seat,key:()=>oldKey.call(mat)+'-seat-'+n+'-'+soil})
-  })
-  const sprigs=jointSprigs(ground,uniforms,header,vertex,n)
-  // Match the projected grain pitch to each layer. Mask values describe
-  // successive overlays, so later opaque layers also remove earlier sand.
-  let sandWeight='0.'
-  for(let i=0;i<ground.layers.length;i++){
-    const value=ground.layers[i].surface.step.kind==='sand'?'1.':'0.'
-    sandWeight=i ? `mix(${sandWeight},${value},mask[${i-1}])` : value
+    scatter.set(mat,{patch,oldKey,seat,caster:blades?null:stones?shadow:litterShadow,
+      key:()=>oldKey.call(mat)+'-seat-'+n+'-'+soil})
   }
+  ground.group.traverse(collect)
+  let blades=details.blades
+  if(blades) hook(blades,false,true)
+  const sprigs=jointSprigs(ground,uniforms,header,vertex,n)
   const profileCode=profiles(ground.layers)
   // These built-ins use LEVEL 2 for an additional short-range parallax
   // and shadow march. The depth pass already traces the composite relief.
@@ -319,9 +367,12 @@ export function createGroundDepth(ground,{quality='high'}={}){
   const traced=ground.layers.every(l=>
     ['slabs','cobbles','rammedEarth','sand','tilth'].includes(l.surface.name))
   const culling=mesh.frustumCulled
-  let enabled=true
+  const sand = ground.layers.some(l => l.surface.step.kind === 'sand')
+  let enabled=true, disposed=false
   function compile(shader,renderer){
-    original.call(material,shader,renderer)
+    checkDepth(renderer)
+    // The visibility march already includes the openings in this material.
+    shader.fragmentShader=shader.fragmentShader.replace('#define LIVING_CAVITIES\n','')
     if(traced) {
       // As in the cache, an opaque upper mask replaces every lower
       // channel. Preserve the full stack for fractional coverage.
@@ -341,61 +392,37 @@ export function createGroundDepth(ground,{quality='high'}={}){
       .replace('#include <beginnormal_vertex>',`
         vec2 point=focus(vec2(position.x,-position.y));
         vec4 field=baseAt(point);
-        vec3 objectNormal=normalize(vec3(field.y,1.,field.z));`)
+        vec3 objectNormal=normalize(vec3(field.y,sqrt(max(0.,1.-dot(field.yz,field.yz))),field.z));`)
       .replace('#include <begin_vertex>',`
         vec3 transformed=vec3(point.x,field.x+heightAt(point,levelsAt(point,0.))*displaced(point),point.y);
         vec4 groundState=textureLod(dState,terrainUv(point),0.);`)
-    if(ground.layers.some(l=>l.surface.step.kind==='sand')){
-      // Only replace the sand overlay. Other materials keep the host blend.
-      for(let i=1;i<ground.layers.length;i++){
-        if(ground.layers[i].surface.name!=='sand') continue
-        const start=shader.fragmentShader.indexOf('float m = mask['+(i-1)+'];')
-        if(start<0) continue
-        const blend=shader.fragmentShader.indexOf('float a = clamp((m +',start)
-        if(blend<0 || blend>shader.fragmentShader.indexOf('s.colour = mix(s.colour, t.colour',start)) continue
-        const end=shader.fragmentShader.indexOf(';',blend)
-        shader.fragmentShader=shader.fragmentShader.slice(0,blend)+
-          'float a = driftCover(p,m,s.depth,t)'+shader.fragmentShader.slice(end)
-      }
-      shader.fragmentShader=shader.fragmentShader.replaceAll('mineral(p,wx,wy,s);',`{
-        float fraction=${sandWeight};
-        Surface fine=s;
-        if(fraction>0.){
-          mineral(p*3.35,wx*3.35,wy*3.35,fine);
-          fine.slope=mix(s.slope,fine.slope,.44);
-          fine.colour=mix(s.colour,fine.colour,.61);
-        }
-        if(fraction<1.) mineral(p,wx,wy,s);
-        s.slope=mix(s.slope,fine.slope,fraction);
-        s.colour=mix(s.colour,fine.colour,fraction);
-        s.rough=mix(s.rough,fine.rough,fraction);
-      }`)
+    if(sand){
+      // The shared mixer owns drift coverage, including the legacy depth option.
+      shader.fragmentShader='#define GROUND_DEPTH\n'+shader.fragmentShader
     }
     shader.fragmentShader=header+shader.fragmentShader
       .replace('void main() {',fragment+profileCode+'\nvoid main() {')
-      .replace('#include <opaque_fragment>',`
-        float fresnel=.022+.978*pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);
-        outgoingLight=mix(outgoingLight,vec3(.69,.81,.94),fresnel*max(dPool,.31*dFilm));
-        #include <opaque_fragment>`)
       .replace('/* ground-depth */',`
         // Preserve terrain normals beyond the dense part of the focus mesh.
         vec2 dimsDepth=vec2(textureSize(dTerrain,0));
         vec2 terrainCoord=((p-gBox.xy)/gBox.zw*(dimsDepth-1.)+.5)/dimsDepth;
-        vec4 terrainSample=textureLod(dTerrain,terrainCoord,0.);
+        vec4 terrainSample=linearField(dTerrain,terrainCoord);
         vec2 horizontalDepth=terrainSample.yz;
-        wn=normalize(vec3(horizontalDepth.x,sqrt(max(.001,1.-dot(horizontalDepth,horizontalDepth))),horizontalDepth.y));
+        wn=normalize(vec3(horizontalDepth.x,sqrt(max(0.,1.-dot(horizontalDepth,horizontalDepth))),horizontalDepth.y));
         readDepth(p,V,min(fp,1.65*min(fx,fy)),s);
         s.ao*=terrainSample.a;
         s.colour*=.57+.43*terrainSample.a;`)
   }
   // Geometry-identical layers can have different depth-only finishes.
-  const suffix='-depth-'+n+'-'+traced+'-'+sandWeight+'-'+profileCode
-  const depthKey=()=>key()+suffix
+  const suffix='-depth-'+n+'-'+traced+'-'+sand+'-'+profileCode
   function setEnabled(on){
+    if(disposed) return
+    if(on && mesh.geometry!==grid) source=mesh.geometry
     for(const [mat,hooks] of scatter){
       mat.onBeforeCompile=on?hooks.seat:hooks.patch
       mat.customProgramCacheKey=on?hooks.key:hooks.oldKey
       mat.needsUpdate=true
+      changed?.(mat,on?hooks.caster:null)
     }
     for(const [obj,old,caster] of casters) obj.customDepthMaterial=on?caster:old
     for(const [obj,src,shape] of clods) obj.geometry=on?shape:src
@@ -404,19 +431,31 @@ export function createGroundDepth(ground,{quality='high'}={}){
     enabled=on
     mesh.geometry=on?grid:source
     mesh.frustumCulled=on?false:culling
-    material.onBeforeCompile=on?compile:original
-    material.customProgramCacheKey=on?depthKey:key
-    material.needsUpdate=true
+    owner.depth.enabled=on
+    owner.updateHooks()
+    changed?.(material,on?terrainShadow:null)
   }
-  setEnabled(true)
-  return {
+  details.onQuality=(stones,clods)=>{
+    if(blades) scatter.delete(blades)
+    blades=details.blades
+    if(blades) hook(blades,false,true)
+    if(stones) collect(stones)
+    if(clods) clods.traverse(collect)
+    pages.setQuality()
+    if(stones || clods || blades) setEnabled(enabled)
+  }
+  const api={
     setEnabled,
     invalidate:pages.invalidate,
-    prepare:pages.prepare,
+    prepare(renderer){
+      checkDepth(renderer)
+      return pages.prepare(renderer)
+    },
     update(renderer,camera){
       if(!enabled) return 0
       mesh.geometry=grid
       camera.getWorldPosition(eye)
+      ground.group.worldToLocal(eye)
       sprigs?.update(eye,camera)
       const box=ground.uniforms.gBox.value, image=map.image
       const x=Math.round(Math.max(0,Math.min(1,(eye.x-box.x)/box.z))*(image.width-1))
@@ -425,7 +464,11 @@ export function createGroundDepth(ground,{quality='high'}={}){
       return pages.update(renderer,eye,uniforms.dAltitude.value)
     },
     dispose(){
+      if(disposed) return
+      delete details.onQuality
       setEnabled(false)
+      disposed=true
+      owner.depth=null
       sprigs?.dispose()
       terrainShadow.dispose()
       litterShadow.dispose()
@@ -437,4 +480,7 @@ export function createGroundDepth(ground,{quality='high'}={}){
       map.dispose()
     }
   }
+  owner.depth={apply:compile,suffix,dispose:api.dispose,enabled:true}
+  setEnabled(true)
+  return api
 }

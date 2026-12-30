@@ -13,7 +13,6 @@ import {bendGLSL} from './road-height.js'
 import {cue,ease,fps,impacts,shotAt} from '../../tools/story.mjs'
 import {contactGLSL,shadowGLSL} from './relief.js'
 
-// Changed the moss to distribute a load through the neighbouring stems.
 // Keep tread detail in the fibre colour, out of the coarse cushion mesh.
 export const groveStyle={coverThreshold:.54,dapple:.83,shade:.964,frondHeight:.0067}
 const steps=impacts.filter(m=>m.kind==='shoe'&&shotAt(m.frame).name==='grove')
@@ -266,14 +265,14 @@ function seatCushions(bed,anchor,width) {
   // separate, shallow growth map in the same world coordinates.
   const source=bed.uniforms.gDeposit.value
   const {data,width:cols,height:rows}=source.image
-  const map=data.slice()
+  const map=Uint16Array.from(data,T.DataUtils.toHalfFloat)
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
     const x=anchor+width*((i+.5)/cols-.5),z=width*((j+.5)/rows-.5)
     const k=4*(i+j*cols),cover=mossCover(x,z)
-    map[k]=cover*.82
-    map[k+3]=cover*(.018+.016*swellNoise(x*13,z*17,106))
+    map[k]=T.DataUtils.toHalfFloat(cover*.82)
+    map[k+3]=T.DataUtils.toHalfFloat(cover*(.018+.016*swellNoise(x*13,z*17,106)))
   }
-  const growth=new T.DataTexture(map,cols,rows,T.RGBAFormat,T.FloatType)
+  const growth=new T.DataTexture(map,cols,rows,T.RGBAFormat,T.HalfFloatType)
   growth.minFilter=growth.magFilter=T.LinearFilter
   growth.needsUpdate=true
   bed.uniforms.gDeposit.value=growth

@@ -189,10 +189,10 @@ export function campGround({
       pitch: 0.024,
       swell: (x, z) => -0.017 * heat(x, z) + 0.013 * (noise(x * 6, z * 6, seed + 1) - 0.5),
       finish: `
-        float tuft=smoothstep(.03,.13,bakedPixel.g-bakedPixel.b)*(1.-gWear);
+        float tuft=smoothstep(.03,.13,sqrt(bakedPixel.g)-sqrt(bakedPixel.b))*(1.-gWear);
         float fade=smoothstep(6.,22.,gDist);
         float tips=mix(smoothstep(.44,.77,grit.g),.31,fade*.9);
-        s.colour=bakedPixel.rgb*bakedPixel.rgb*(.62+.76*grit.r);
+        s.colour=bakedPixel.rgb*(.62+.76*grit.r);
         s.colour*=1.+tuft*(tips*.92-.29);
         // Keep broad clumps visible when individual stems are subpixel.
         s.colour*=1.+tuft*fade*(stain.g*.49+grit.g*.46-.475);

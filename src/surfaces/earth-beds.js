@@ -202,6 +202,9 @@ const ferricBed = baked('ironMud', 'Iron mud', .018, (x, z) => {
     s.rough=mix(.88-.46*damp,.126,pool);
     s.slope*=1.-.96*pool;
     s.pores=mix(.94,.12,pool);
+#ifdef LIVING_WET
+    s.wets=1.-pool;
+#endif
     float deposit=.68*(1.-smoothstep(.06,.32,abs(line-.27)))*smoothstep(.19,.62,stain.r+.26*(grit.b-.5));
     ${lagGravel}
     ${fragmentFinish}
@@ -503,7 +506,7 @@ export function windRib(x, z) {
 }
 // Read sedimentary beds in vertical sections where planar projection stretches.
 const strata = `
-    float wall=1.-smoothstep(.72,.975,abs(normalize(cross(dFdx(gWp),dFdy(gWp))).y));
+    float wall=1.-smoothstep(.72,.975,gFace(dFdx(gWp),dFdy(gWp)).y);
     vec3 section=gTex(vec2(p.y+.37*p.x,gWp.y)*.45,.45);
     float seam=fract(1.63*gWp.y+.97*stain.r+.34*section.b+.18*sin(3.9*gWp.y));
     float layer=smoothstep(.0,.13,seam)*(1.-smoothstep(.76,1.,seam));
@@ -525,7 +528,7 @@ const crust = baked('windCrust', 'Wind-cut crust', .022, (x, z) => {
     s.slope.y+=.39*(flute.b-.5);
     float ripple=sin(p.x*53.+stain.g*12.+grit.r*1.2);
     s.slope.x+=.12*ripple*bakedPixel.a*(1.-smoothstep(.013,.05,gFp));
-    vec3 n=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+    vec3 n=gFace(dFdx(gWp),dFdy(gWp));
     float bedding=gWp.y-.09*p.y;
     // Blend fixed projections so neighbouring triangles share the same beds.
     float turn=smoothstep(.22,.81,n.x);
@@ -718,7 +721,7 @@ function pits(name, title, pitch, depth, stone) {
       s.colour*=1.+sand*(lift*(.41+grain.w)-.44*exp(-49.*dotR*dotR));
       s.rough=.71+.23*washout;`}
       s.ao=1.-.51*hole${stone ? '' : '-.49*bowl'};
-      s.lit=1.-${stone ? '.64' : '.47'}*hole;
+      s.lit=jointLight(hole,1.-${stone ? '.64' : '.47'}*hole);
       s.pores=.92;
       ${stone ? '' : fragmentFinish + 'if(gState.x<0.) s.colour*=vec3(.88,.64,.48);'}
     }`
@@ -786,7 +789,7 @@ const rafts = baked('lavaRafts', 'Fractured lava', .042, (x, z) => {
     grit=gTex(p*3.13+.64*glass.rg+.51*stain.gb,3.13);
     float hole=smoothstep(.57,.74,grit.g*.7+.3*gTex(p*6.3,6.3).r);
     float exposed=1.-smoothstep(.17,.61,bakedPixel.a);
-    vec3 basalt=mix(bakedPixel.rgb*bakedPixel.rgb,vec3(.243,.231,.222),.83*exposed);
+    vec3 basalt=mix(bakedPixel.rgb,vec3(.243,.231,.222),.83*exposed);
     s.colour=basalt*(.82+.37*stain.r+.29*glass.g);
     s.slope=bakedSlope*(1.-.88*exposed);
     s.ao=mix(.19,.94,exposed);
@@ -825,6 +828,7 @@ const rafts = baked('lavaRafts', 'Fractured lava', .042, (x, z) => {
     float cavity=(1.-smoothstep(.06,.16+.28*gas.b,length(voidOffset)))
       *smoothstep(.32,.68,rope.b+.31*(gas.a-.5))*(1.-smoothstep(.012,.049,gFp));
     s.ao*=1.-.81*cavity;
+    s.lit=jointLight(max(cavity,seam*(1.-farBed)),s.lit);
     s.slope-=voidOffset*cavity*2.7;
     s.colour*=1.-.41*cavity;
     ${fragmentFinish}
@@ -891,13 +895,13 @@ const ashBed = baked('ashStripes', 'Sorted black sand', .012, (x, z) => {
     s.slope=bakedSlope+(grit.gb-.5)*.56;
     float front=1.-smoothstep(.2,.72,bakedPixel.a);
     vec3 grains=gTex(mat2(.71,.7,-.7,.71)*sweep*3.16+.14*eddy.rb,3.16);
-    s.colour=bakedPixel.rgb*bakedPixel.rgb*(.31+.64*grains.g+.56*grit.b+.31*front+.45*eddy.g);
+    s.colour=bakedPixel.rgb*(.31+.64*grains.g+.56*grit.b+.31*front+.45*eddy.g);
     s.ao=.71+.23*front+.12*(eddy.g-.5);
     s.lit=.88+.12*front;
     // At grazing angles resolve the deposit from the non-repeating
     // world bake. Subpixel slopes should broaden rather than stripe it.
     float distant=smoothstep(3.,10.,gDist);
-    s.colour=mix(s.colour,bakedPixel.rgb*bakedPixel.rgb*(1.22+.32*front),distant);
+    s.colour=mix(s.colour,bakedPixel.rgb*(1.22+.32*front),distant);
     s.slope=mix(s.slope,bakedSlope,distant);
     #if LEVEL > 0
     // Resolve the coarse grains in the sun-facing lip before the
@@ -1051,7 +1055,7 @@ const pavement = baked('wadiGravel', 'Wadi pavement', .025, (x, z) => {
   ...rock,
   finish: strata + `
     vec3 chips=gTex(p*3.4+stain.bg*.53,3.4);
-    vec3 faceN=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+    vec3 faceN=gFace(dFdx(gWp),dFdy(gWp));
     vec3 ferric=mix(texture2D(gNoise,gWp.xy*.69).rgb,texture2D(gNoise,gWp.zy*.69).rgb,
       smoothstep(.19,.81,faceN.x));
     float ledge=gWp.y+.093*p.x+.13*section.r+.059*ferric.b;
@@ -1157,7 +1161,7 @@ const clayFace = baked('clayRills', 'Eroded clay', .028, (x, z) => {
     float strata=sin(25.*gWp.y+stain.r*5.7);
     s.colour*=vec3(1.,.94,.88)+vec3(.049,.071,.085)*strata;
     vec3 ribs=gTex(vec2(p.x*.61,p.y*.087)+.085*stain.rg,.61);
-    vec3 normalBed=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+    vec3 normalBed=gFace(dFdx(gWp),dFdy(gWp));
     vec3 wall=mix(gTex(gWp.xy*2.7,2.7),gTex(gWp.zy*2.7,2.7),smoothstep(.2,.72,normalBed.x));
     float face=1.-smoothstep(.57,.98,normalBed.y);
     s.colour*=mix(.68+.62*ribs.b,.42+.98*wall.r,face);
@@ -1241,7 +1245,7 @@ const thermalBed = baked('hotEarth', 'Hot earth', .033, (x, z) => {
   finish: fragmentFinish + `
     if(gState.x<0.) s.colour*=vec3(1.34,.97,.78);
     else {
-      float sulphur=smoothstep(.57,.84,bakedPixel.b);
+      float sulphur=smoothstep(.57,.84,sqrt(bakedPixel.b));
       vec3 scale=gTex(p*2.39+.34*stain.rg,2.39);
       float vein=smoothstep(.04,.19,abs(fract(gWp.y*39.+.87*scale.g+.89*grit.b+.29*sin(19.*p.x+14.*p.y))-.5));
       s.ao*=1.-sulphur*.54*(1.-vein)*smoothstep(.31,.67,scale.r);
@@ -1355,7 +1359,7 @@ export const dryingPool = {
       s.slope=a.xy*(.27*dry*exp(-42.*a.z)-1.51*cut)+vec2(b.y,-b.x)*hair*.72;
       s.slope+=(gTex(p*1.8,1.8).rg-.5)*(.07+.35*age);
       s.ao=1.-.94*max(cut,.69*hair);
-      s.lit=1.-.79*cut;
+      s.lit=jointLight(max(cut,.42*hair),1.-.79*cut);
       vec2 fold=gTex(vec2(p.x*3.1,crossFlow*10.)+.049*gTex(p*1.8,1.8).rg,10.).rg-.5;
       s.slope+=vec2(.48+.67*cos(12.*p.x),1.)*slip*(fold.x+.52*fold.y);
       // A sheared skin wrinkles against the advancing lip. Repeated

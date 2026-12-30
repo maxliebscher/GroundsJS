@@ -116,22 +116,26 @@ export function mossRise(mode, moss, tuft, grit, washed) {
 // A creeping shoot arches over the duff. Paired blades get shorter
 // towards the growing tip, with the older leaves folded down.
 function featherShoot() {
-  const pos = [], rgb = []
+  const pos = [], rgb = [], indices = []
   for (let i=0; i<10; i++) {
     const t=i/10, x=.037*t, y=.026*t-.015*t*t
     const spine=.008*t*t
     for (const sign of [-1,1]) {
       const span=(.002+.008*Math.sin(t*3.1))*sign
+      const curl=.0006*Math.sin(2.4*i+.5*sign)
       const a=[x,y-.002,spine], b=[x+.004,y+.001,spine]
-      const c=[x+.002,y+.004,spine+.65*span], d=[x+.009,y+.009*t,spine+span]
-      const fold=[x+.007,y+.002,spine+.62*span]
-      pos.push(...a,...b,...c,...c,...b,...fold,...fold,...c,...d)
-      rgb.push(.09,.15,.06,.61,.77,.34,.81,.97,.56,
-        .81,.97,.56,.61,.77,.34,.45,.69,.27,
-        .45,.69,.27,.81,.97,.56,1.35,1.52,.98)
+      const c=[x+.0026,y+.0035,spine+.69*span], d=[x+.0084+curl,y+.0005+.0068*t+curl,spine+span]
+      const fold=[x+.0073,y+.0025,spine+.53*span]
+      // Share the fold within each pinna. Both rows face up.
+      const k=pos.length/3
+      pos.push(...a,...b,...c,...fold,...d)
+      rgb.push(.09,.15,.06,.61,.77,.34,.81,.97,.56,.45,.69,.27,1.35,1.52,.98)
+      if (sign<0) indices.push(k,k+1,k+2, k+2,k+1,k+3, k+2,k+3,k+4)
+      else indices.push(k,k+2,k+1, k+2,k+3,k+1, k+2,k+4,k+3)
     }
   }
   const geo=new BufferGeometry()
+  geo.setIndex(indices)
   geo.setAttribute('position',new Float32BufferAttribute(pos,3))
   geo.setAttribute('color',new Float32BufferAttribute(rgb,3))
   geo.computeVertexNormals()
@@ -374,12 +378,14 @@ void traceChips(sampler2D stones,vec2 uv,float face,inout vec4 chip){
     sampleChip=textureGrad(stones,hit,du,dv);
   }
   chip=mix(chip,sampleChip,nearChip);
+#if NUM_DIR_LIGHTS > 0
   for(int k=1;k<=3;k++){
     float run=float(k)*.002;
-    float height=textureGrad(stones,hit+2.5*run*gSun.xz,du,dv).a;
-    chipShade=max(chipShade,smoothstep(.04,.31,height-chip.a-run*gSun.y/.003));
+    float height=textureGrad(stones,hit+2.5*run*gSunL.xz,du,dv).a;
+    chipShade=max(chipShade,smoothstep(.04,.31,height-chip.a-run*gSunL.y/.003));
   }
   chipShade*=nearChip*face;
+#endif
 }
 #endif
 vec3 growthHash(vec2 p){
@@ -566,7 +572,7 @@ void groundGrowth(vec2 p,vec4 f,vec4 deposit,vec3 grain,vec3 fleck,float moss,in
   // Newly broken facets interrupt both the pigment and the pale rim.
   // Keep the plate field on shallow shelves, expose grit on scarps.
   vec3 facetDx=dFdx(gWp), facetDy=dFdy(gWp);
-  vec3 facetNormal=abs(normalize(cross(facetDx,facetDy)));
+  vec3 facetNormal=gFace(facetDx,facetDy);
   // Colonies fade over a weathered shoulder. A per-triangle
   // slope threshold would cut a sawtooth along the boundary.
   float intact=smoothstep(.44,.9,mossUp+.21*(grain.g-.5)+.12*(fleck.b-.5));
@@ -662,7 +668,7 @@ void groundGrowth(vec2 p,vec4 f,vec4 deposit,vec3 grain,vec3 fleck,float moss,in
 #endif
   // Rotate fine growth onto steep faces without moving the footing mask.
   vec3 dx=dFdx(gWp), dy=dFdy(gWp);
-  vec3 wall=abs(normalize(cross(dx,dy)));
+  vec3 wall=gFace(dx,dy);
   // Smooth vertex normals can point upward even on a narrow
   // vertical bevel. Use the actual face for texture projection.
   float steep=1.-smoothstep(.39,.91,min(mossUp,wall.y));
@@ -951,13 +957,22 @@ void groundGrowth(vec2 p,vec4 f,vec4 deposit,vec3 grain,vec3 fleck,float moss,in
 #ifdef FOREST_BED
   // Brown stems show through the thin skirt. Reduce skylight at the
   // contact even where an individual leaf falls outside the green mask.
+  float fern=smoothstep(.31,.77,f.r+.21*(grain.g-.5))*(1.-smoothstep(.019,.046,deposit.a));
+#ifdef WOODLAND
+  float crownHeight=smoothstep(.003,.051,deposit.a+.005*(grain.g-.5));
+  float skirt=smoothstep(.07,.38,deposit.r)*(1.-crownHeight);
+  s.ao*=1.-.26*skirt;
+  mat=mix(vec3(.049,.034,.017),vec3(.061,.093,.028),crownHeight);
+  float ageing=smoothstep(.34,.75,.66*f.g+.34*f.b+.18*(grain.b-.5));
+  mat*=mix(vec3(.95,.83,.76),vec3(.98,1.08,1.13),ageing);
+  mat=mix(mat,vec3(.055,.094,.043),fern*.72);
+#else
   float crownHeight=smoothstep(.008,.053,deposit.a+.009*(grain.g-.5));
   float skirt=smoothstep(.07,.38,deposit.r)*(1.-crownHeight);
   s.ao*=1.-.53*skirt;
-  // Changed forest carpets to keep the yellow tips below the olive canopy.
   mat=mix(vec3(.048,.033,.014),vec3(.061,.093,.028),crownHeight);
-  float fern=smoothstep(.31,.77,f.r+.21*(grain.g-.5))*(1.-smoothstep(.019,.046,deposit.a));
   mat=mix(mat,vec3(.058,.107,.049),fern*.83);
+#endif
   mat=mix(mat,vec3(.104,.095,.032),crownHeight*(1.-smoothstep(.33,.68,f.r)));
   tips*=.48+.21*crownHeight;
 #endif

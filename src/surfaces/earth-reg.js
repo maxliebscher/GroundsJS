@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Changed baked pigments to use linear colour samples.
 import { debris, fragmentFinish } from './earth-debris.js'
 import { smooth, swellNoise as noise } from './base.js'
 import { baked, pigment } from './bake.js'
@@ -122,7 +123,7 @@ export function reg(base, driven = false) {
     finish: `
       vec3 gravel=gTex(p*2.7+.61*stain.gb,2.7);
       float nearGrain=1.-smoothstep(.007,.036,gFp);
-      s.colour=bakedPixel.rgb*bakedPixel.rgb*(.81+.33*stain.r+.87*(gravel.b-.5)*nearGrain);
+      s.colour=bakedPixel.rgb*(.81+.33*stain.r+.87*(gravel.b-.5)*nearGrain);
       vec2 flow=vec2(p.x+.89*sin(.47*p.y)+.36*sin(.91*p.y+.16*p.x),p.y);
       vec3 alluvium=gTex(flow*vec2(1.31,.089)+.16*gravel.bg,1.31);
       s.colour*=.83+.34*alluvium.g;
@@ -130,7 +131,7 @@ export function reg(base, driven = false) {
       s.slope=bakedSlope+(gravel.rg-.5)*nearGrain*.63;
       // Switch to the exposed section where the bank is too steep
       // to retain loose pavement. Project rock in the bank face.
-      vec3 plane=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+      vec3 plane=gFace(dFdx(gWp),dFdy(gWp));
       float wall=1.-smoothstep(.66,.95,plane.y);
       vec3 marl=mix(gTex(gWp.xy*1.17,1.17),gTex(gWp.zy*1.17,1.17),
         smoothstep(.22,.74,plane.x));

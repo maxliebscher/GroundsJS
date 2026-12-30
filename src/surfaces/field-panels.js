@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Marked panel measurements as raw data during baking.
 import { hash4 } from '../hash.js'
 import { baked, pigment } from './bake.js'
 import { clamp, mix, smooth, swellNoise as noise } from './base.js'
@@ -62,7 +63,7 @@ function paint(x, z) {
 }
 
 const panels = baked('fieldPanels', 'Settled field panels', .022, paint, {
-  pitch: .0045,
+  dataMap: true, pitch: .0045,
   swell(x, z) {
     const t = panel(x, z)
     const level = slabLevel(t, width, length, true)

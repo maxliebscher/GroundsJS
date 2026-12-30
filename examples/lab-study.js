@@ -4,6 +4,7 @@
 // Camera marks are in metres, relative to the feature under inspection.
 import * as T from 'three'
 import { createGrounds } from '../src/height.js'
+import { readField } from '../src/material.js'
 import { getSurface } from '../src/surfaces/index.js'
 import { BLENDS, SITES, SURFACES } from './sites.js'
 import { TIERS } from './study-scene.js'
@@ -132,7 +133,7 @@ export function conditions(ground, field) {
   const loose = legacy || layer?.shader === 'gravel' || layer?.name === 'gravel'
   const dust = !legacy && !field && !layer.maps && !layer.glsl.includes('gWear')
   const map = loose ? gMap.value : dust ? gMask.value : null
-  const base = map?.image.data.slice()
+  const base = map && readField(map)
   return (wet, wear) => {
     ground.setWetness(wet)
     ground.setWear?.(wear)
@@ -143,7 +144,7 @@ export function conditions(ground, field) {
       if (loose) {
         if (legacy) data[i] = base[i] * (1 - .68 * wear)
         data[i + 1] = Math.min(1, base[i + 1] + .63 * wet)
-      } else data[i + 3] = base[i + 3] * (1 - wear) ** 2
+      } else data[i + 3] = Math.floor(Math.round(255 * base[i + 3]) * (1 - wear) ** 2) / 255
     }
     map.needsUpdate = true
   }

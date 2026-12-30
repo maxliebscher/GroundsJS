@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+import { groundLighting } from '../lighting.js'
 import { aggregate } from './grain.js'
 import { contactMap } from './contact.js'
 import { fineChannel } from './channel.js'
@@ -39,7 +40,8 @@ void main(){
 }`
 
 import { vertex, fragment, reconstruct } from './skin.js'
-export function createFlowView(f, renderer, side = f.resolution) {
+export function createFlowView(f, renderer, options = f.resolution) {
+  const side = options && typeof options === 'object' ? options.side ?? f.resolution : options
   if (!Number.isInteger(side) || side < f.resolution || side > 1024)
     throw new RangeError('Invalid render grid')
   const n = f.resolution,
@@ -107,6 +109,8 @@ export function createFlowView(f, renderer, side = f.resolution) {
     offsets: { value: offsets },
     phase: { value: (Math.max(0, f.stats.ticks - 1) % 72) / 72 },
   }
+  const light = groundLighting(group, uniforms, options?.light, new T.Vector3(.93, .72, -.48),
+    [1.12, 1.05, .95], [.58, .65, .79])
   const surfacePass = new T.Mesh(
     pass.geometry,
     new T.ShaderMaterial({
@@ -124,15 +128,19 @@ export function createFlowView(f, renderer, side = f.resolution) {
     /interleavedGradientNoise\(\s*gl_FragCoord\.xy\s*\)/g,
     '0.37',
   )
+  // Bound display geometry independently of the simulation and skin textures.
+  const segments = Math.min(1024, 4 * side)
   const mesh = new T.Mesh(
-    new T.PlaneGeometry(f.size, f.size, 4 * side, 4 * side),
+    new T.PlaneGeometry(f.size, f.size, segments, segments),
     new T.ShaderMaterial({
       lights: true,
+      defines: light.defines,
       uniforms,
       vertexShader: vertex,
       fragmentShader: fragment.replace('#include <shadowmap_pars_fragment>', () => shadowFilter),
     }),
   )
+  mesh.onBeforeRender = light.prepare
   mesh.receiveShadow = true
   mesh.frustumCulled = false
   group.add(mesh)
@@ -169,6 +177,7 @@ export function createFlowView(f, renderer, side = f.resolution) {
   clasts.receiveShadow = true
   group.add(clasts)
   function update() {
+    light.orient()
     if (rendered !== f.stats.ticks) {
       rendered = f.stats.ticks
       uniforms.elapsed.value = rendered / 60

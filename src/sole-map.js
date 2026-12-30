@@ -150,7 +150,11 @@ export const soleGLSL = `
     s.ao*=1.-.19*shade*bed*closePrint;
 #endif
     s.lit*=1.-.72*shade*bed*closePrint;
-    s.slope=s.slope*(1.-.67*bed*closePrint)+closePrint*wall*.72;
+    float grainRetention=1.-.67*bed*closePrint;
+    s.slope=s.slope*grainRetention+closePrint*wall*.72;
+#ifdef LIVING_WET
+    grainSlope*=grainRetention;
+#endif
     s.ao*=1.-.31*bed*closePrint;
     s.rough=mix(s.rough,.59,bed*closePrint);
     wet=max(wet,.36*bed*closePrint);

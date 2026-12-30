@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- GroundsJS by Max Liebscher, https://github.com/maxliebscher/GroundsJS
+     SPDX-FileCopyrightText: 2026 Max Liebscher
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Renderer comparison · GroundsJS</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing: border-box }
+    :root { color-scheme: light; font: 16px/1.45 system-ui, sans-serif; color: #23332f; background: #f5f4ee }
+    body { margin: auto; padding: clamp(16px, 3vw, 44px); max-width: 1540px }
+    header, form, figcaption, footer, .pair, .reading { display: flex; align-items: center; gap: 12px }
+    header, footer, figcaption { justify-content: space-between }
+    header, footer, form, .reading { flex-wrap: wrap }
+    h1 { font-size: clamp(24px, 3vw, 36px); letter-spacing: -.04em; font-weight: 580; margin: 0 }
+    a { color: #22584b; text-underline-offset: .2em }
+    header strong, figcaption span, .reading, output { font: 13px/1.5 ui-monospace, monospace }
+    form { margin: 20px 0; align-items: end }
+    label { display: grid; gap: 5px; font-size: 13px; font-weight: 600 }
+    select, button { font: inherit; color: inherit; background: #fff; padding: 8px 11px; height: 40px; border: 1px solid #aeb8af; border-radius: 5px }
+    select, button, input { cursor: pointer; accent-color: #23594b }
+    button:hover, select:hover { border-color: #23594b }
+    button:disabled { opacity: .6; cursor: wait }
+    #run { background: #23594b; color: white; border: 0; font-size: 14px; padding-inline: 23px }
+    #run:hover { background: #133f34 }
+    .choice { flex: 1 1 205px; min-width: 0 }
+    .check { display: flex; align-items: center; height: 40px; margin-right: 5px }
+    .pair { align-items: flex-start }
+    figure { flex: 1; min-width: 0; margin: 0 }
+    figcaption { min-height: 46px; gap: 6px; flex-wrap: wrap; border-top: 2px solid #23332f }
+    figcaption span { color: #475f57 }
+    canvas { display: block; width: 100%; background: #303536; height: auto }
+    #delta { display: none }
+    .diff #delta { display: block }
+    .diff #nodes { display: none }
+    .reading { align-items: baseline; padding: 18px 0; gap: 10px 24px; border-bottom: 1px solid #c5cdc5 }
+    .reading b { font-size: 17px; font-weight: 580 }
+    .reading label { margin-left: auto }
+    output { display: block; margin: 13px 0; overflow-wrap: anywhere; white-space: pre-wrap }
+    output[data-error] { color: #922c19 }
+    footer { color: #53625a; font-size: 13px }
+    @media (max-width: 680px) {
+      .pair { display: grid; gap: 18px }
+      .reading label { margin-left: 0 }
+      .choice { flex-basis: 100% }
+      form { gap: 9px }
+    }
+  </style>
+  <script type="importmap">
+    {"imports": {
+      "three": "../../vendor/three/build/three.module.js",
+      "three/webgpu": "../../vendor/three/build/three.webgpu.js",
+      "three/tsl": "../../vendor/three/build/three.tsl.js",
+      "three/addons/": "../../vendor/three/examples/jsm/",
+      "groundsjs": "../../src/index.js",
+      "groundsjs/flow": "../../src/flow/index.js",
+      "groundsjs/nodes": "../../src/nodes/index.js"
+    }}
+  </script>
+</head>
+<body>
+  <header><h1>Renderer comparison</h1><strong>GroundsJS / <span id="revision"></span></strong></header>
+  <form>
+    <label class="choice">Ground<select id="ground"></select></label>
+    <label>Node backend<select id="backend"><option value="webgpu">WebGPU</option><option value="webgl">WebGL2</option></select></label>
+    <label>Quality<select id="quality"><option>high</option><option>medium</option><option>low</option></select></label>
+    <label>Camera<select id="view"><option value="detail">Detail</option><option value="plan">Plan</option></select></label>
+    <label class="check"><input type="checkbox" id="shadows"> Shadows</label>
+    <button id="run" type="submit">Compare</button>
+  </form>
+  <main>
+    <section class="pair" aria-label="Matched views">
+      <figure><figcaption><b>WebGLRenderer</b><span>GLSL · WebGL2</span></figcaption><canvas width="640" height="480" id="classic"></canvas></figure>
+      <figure><figcaption><b id="heading">WebGPURenderer</b><span id="driver"></span></figcaption><canvas width="640" height="480" id="nodes"></canvas><canvas width="640" height="480" id="delta"></canvas></figure>
+    </section>
+    <div class="reading">
+      <span>Mean absolute error <b id="mae">—</b></span>
+      <span>RMSE <b id="rmse">—</b></span>
+      <span>Peak <b id="max">—</b></span>
+      <span>Pixels over 8 <b id="changed">—</b></span>
+      <label class="check"><input type="checkbox" id="diff" disabled> Show 4× difference</label>
+    </div>
+    <output id="status" role="status">Loading local modules…</output>
+  </main>
+  <footer>
+    <span>Errors use sRGB levels from 0 to 255. A pixel counts if any channel differs by more than 8.</span>
+    <a href="../../docs/NODES.md">Shader inventory</a>
+  </footer>
+  <script type="module" src="./compare.js"></script>
+</body>
+</html>

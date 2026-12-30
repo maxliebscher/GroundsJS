@@ -1,24 +1,39 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for field grass, grounded fragments, whole litter pieces and broken slab edges.
+import { snowCrystals } from './surfaces/snow.js'
+import { siteFields } from './surfaces/history.js'
+import { dressLayer } from './surfaces/dressing.js'
+import { usesReveal } from './surfaces/reveal.js'
 import {soilCover} from './soil-cover.js'
 import { imprints } from './imprints.js'
-import { outcropField } from './outcrops.js'
-import { swellNoise } from './surfaces/base.js'
+import { forestRoots, outcropField } from './outcrops.js'
+import { smooth, swellNoise } from './surfaces/base.js'
 import { hash4 } from './hash.js'
 import { deposits, setLitterRange } from './weather.js'
+import { checkArea } from './validation.js'
+import { settleLitter } from './litter/bed.js'
 import { gravelContact } from './litter/gravel-contact.js'
 import { Group, Mesh, Vector3 } from 'three'
 import { createBlades } from './blades.js'
 import { createGrounds } from './height.js'
-import { createSurfaceMaterial, readLayers, toLayer } from './material.js'
+import { atLayer, createSurfaceMaterial, localSurface, readLayers } from './material.js'
 import { buildMesh, LAWN_HEIGHT } from './mesh.js'
-import { QUALITY } from './quality.js'
+import { QUALITY, qualitySettings } from './quality.js'
 import { createClods, createStones } from './scatter.js'
+import { localSun } from './shading.js'
+import { buildWithMaterial } from './ownership.js'
+
+// Depth needs the full grid even if the first frame used the distant mesh.
+// The blade material exists before the camera requests its first tile.
+export const surfaceDetails = new WeakMap()
 
 /** A finished piece of ground from one to four blended surfaces. See docs/API.md. */
-export function createSurfaces({
+export function createSurfaces(options = {}) {
+  return buildWithMaterial(options, buildSurfaces)
+}
+
+function buildSurfaces({
   layers,
   grounds = createGrounds(),
   size = [10, 10],
@@ -26,16 +41,58 @@ export function createSurfaces({
   cell,
   quality = 'high',
   ...options
-} = {}) {
+}, acquire) {
+  // Later contact updates must sample the same rectangle as the mesh.
+  checkArea(size, centre, cell)
+  size = [size[0], size[1]]
+  centre = [centre[0], centre[1]]
   const list = readLayers(layers)
-  const caps = options.outcrops?.length ? outcropField(options.outcrops) : null
+  // River stones grow from the same local centres as the baked sockets.
+  // Give each turned or scaled layer a distinct scatter key.
+  for (const l of list) {
+    if (l.surface.clods?.round && (l.angle || l.scale !== 1)) {
+      const { cos, sin, angle, scale } = l
+      const sample = Math.max(size[0], size[1]) / (l.surface.bakeLimit ?? 1120)
+      const frame = { cos, sin, angle, scale, sample }
+      l.surface = { ...l.surface, clods: { ...l.surface.clods, frame } }
+    }
+  }
+  const site = siteFields(list, size, options.wear, options.looseness, options.weather)
+  if (site) {
+    options.wear = site.wear
+    options.looseness = site.looseness
+  }
+  const forest = site && list[0].surface.name === 'forestFloor' && options.weather === undefined
+  const litter = options.litter ?? (forest ? { seed: grounds.seed } : false)
+  const contacts = options.contacts ?? []
+  const caps = options.outcrops?.length ? outcropField(options.outcrops) :
+    forest && !options.outcrops ? forestRoots(size, centre, list[0]) : null
+  const capPoint = []
   if (caps) {
     options.caps = caps
-    options.contacts = [...(options.contacts ?? []), { shade: (x, z) => Math.min(1, caps(x, z)[2] * 80) }]
+    options.contacts = [...(options.contacts ?? []), { shade: (x, z) => Math.min(1, caps(x, z, capPoint)[2] * 80) }]
   }
   if (list.length === 1 && options.weather === undefined) {
     const name = list[0].surface.name
-    if (name === 'forestFloor' || name === 'forestTrack')
+    if (forest) {
+      const read = (field, x, z) => typeof field === 'function' ? field(x, z) : field
+      options.weather = {
+        growth: 'carpet', moss: 1, litter: .87,
+        // Young colonies leave gaps in the drier and more exposed soil.
+        age: (x, z) => {
+          const shelter = swellNoise(1.37 * x + .72 * z, 1.82 * z - .44 * x, 1580)
+          const canopy = swellNoise(4.1 * x - 1.8 * z, 5.2 * z + 1.79 * x, 1576)
+          const refuge = .45 * shelter + .15 * canopy + .24 * read(site.shade, x, z) + .16 * read(site.looseness, x, z)
+          return .051 + .949 * smooth(.477, .73, refuge)
+        },
+        litterMix: litter ? [.9, 0, .1, 0] : [.79, .085, .08, .045],
+        litterBed: (x, z) => (.17 + .53 * read(site.looseness, x, z)) * (1 - .71 * read(site.wear, x, z)) *
+          (caps ? 1 - caps(x, z, capPoint)[0] : 1),
+        shade: site.shade,
+        moisture: (x, z) => .45 + .35 * read(site.looseness, x, z),
+        drainage: (x, z) => .62 - .51 * read(site.looseness, x, z),
+      }
+    } else if (name === 'forestFloor' || name === 'forestTrack')
       options.weather = {
         litter: 1,
         weeds: name === 'forestFloor' ? 0.085 : 0,
@@ -96,50 +153,67 @@ export function createSurfaces({
     options.weather?.mud ||
     options.weather?.sand
   const relief =
-    !!caps || !!raised || list.some((l) => (l.surface.paint || l.surface.name === 'aggregate') && l.surface.swell)
+    !!caps || !!raised || list.some((l) => (l.surface.paint || l.surface.name === 'aggregate' ||
+      l.surface.name === 'snow') && l.surface.swell)
   cell ??= relief ? Math.max(caps || raised ? 0.01 : 0.02, Math.sqrt(size[0] * size[1]) / (crust ? 288 : 232)) : 0.08
-  if (!(size[0] > 0 && size[1] > 0 && cell > 0)) throw new RangeError('Size and cell must be positive')
-  const q0 = QUALITY[quality]
-  if (!q0) throw new RangeError(`Unknown quality "${quality}"`)
+  qualitySettings(quality)
   const x0 = centre[0] - size[0] / 2,
     z0 = centre[1] - size[1] / 2,
     scratch = {}
+  const shares = new Array(list.length)
   /** Share of every layer at a point, top layer first in line. */
   const weights = (x, z) => {
-    const w = list.map(() => 0)
     let left = 1
     for (let i = list.length - 1; i > 0; i--) {
       const m = Math.max(0, Math.min(1, list[i].mask(x, z)))
-      w[i] = left * m
+      shares[i] = left * m
       left *= 1 - m
     }
-    w[0] = left
-    return w
+    shares[0] = left
+    return shares
   }
   let deposit
-  const swells = !!raised || !!caps || list.some((l) => l.surface.swell || l.mask?.cut),
+  // The mesh cannot carry individual millimetre shoots. Average their
+  // support over a small cross while leaving the texture and tips sharp.
+  const radius = Math.min(.035, .56 * cell)
+  function rise(x, z) {
+    const h = deposit.sample(x, z, 3)
+    if (!forest) return h
+    return .36 * h + .16 * (deposit.sample(x - radius, z, 3) + deposit.sample(x + radius, z, 3) +
+      deposit.sample(x, z - radius, 3) + deposit.sample(x, z + radius, 3))
+  }
+  const swells = !!raised || !!caps || !!site || list.some((l) => l.surface.swell || l.mask?.cut),
     lift = (x, z) => {
       if (!swells) return 0
       if (list.length === 1 && !deposit && !caps && !list[0].mask) {
         const {surface, scale, cos, sin} = list[0]
-        if (surface.swell) return scale * surface.swell((x*cos+z*sin)/scale,(z*cos-x*sin)/scale)
+        const base = surface.swell ? scale * surface.swell((x*cos+z*sin)/scale,(z*cos-x*sin)/scale) : 0
+        return base + (site ? site.settle(x, z) : 0)
       }
       const w = weights(x, z)
-      let y = caps ? caps(x, z)[2] : 0
-      list.forEach((l, i) => {
+      let y = (caps ? caps(x, z, capPoint)[2] : 0) + (site ? site.settle(x, z) : 0)
+      for (let i = 0; i < list.length; i++) {
+        const l = list[i]
         if (l.mask?.cut) y += l.mask.cut(x, z)
-        if (w[i] && l.surface.swell) y += w[i] * l.surface.swell(...toLayer(l, x, z)) * l.scale
-      })
+        if (w[i] && l.surface.swell) y += w[i] * atLayer(l, x, z, l.surface.swell) * l.scale
+      }
       if (deposit && crust) y *= 0.19
-      return y + (deposit ? deposit.sample(x, z, 3) : 0)
+      return y + (deposit ? rise(x, z) : 0)
     }
   const top = (x, z) => grounds.at(x, z) + lift(x, z),
-    normal = (x, z, e = caps || raised ? 0.01 : 0.035) => {
-      if (!swells) return grounds.normal(x, z, e)
+    normal = (x, z, e = caps || raised ? 0.01 : 0.035, out = []) => {
+      if (!swells) {
+        const n = grounds.normal(x, z, e, out)
+        if (n !== out) { out[0] = n[0]; out[1] = n[1]; out[2] = n[2] }
+        return out
+      }
       const u = top(x - e, z) - top(x + e, z),
         v = top(x, z - e) - top(x, z + e),
         l = Math.hypot(u, 2 * e, v)
-      return [u / l, (2 * e) / l, v / l]
+      out[0] = u / l
+      out[1] = (2 * e) / l
+      out[2] = v / l
+      return out
     }
   const field = swells
     ? {
@@ -168,6 +242,7 @@ export function createSurfaces({
   }
   const shade = createSurfaceMaterial({
     ...options,
+    preparedSite: site,
     wheelBeds: !!(options.imprints&&grounds.wheels),
     moulded: !!options.imprints && grounds.wheels?.routes.some(r => r.tread),
     soles: !!(options.imprints && !options.imprints.overview && grounds.soles?.length),
@@ -176,13 +251,16 @@ export function createSurfaces({
     size,
     centre,
     quality,
-    state: true,
+    state: true, [localSurface]: true,
     upOnly: false,
   })
+  const owner = acquire(shade.material)
   deposit = shade.deposit
+  site?.bind(shade.info)
   const baked = options.imprints
-    ? imprints(field, grounds, size, centre, cell, options.imprints, shade.uniforms)
+    ? imprints(field, grounds, size, centre, cell, options.imprints, shade.uniforms, owner)
     : null
+  owner.local.push(baked)
   const group = new Group(),
     mesh = new Mesh(baked?.geometry ?? buildMesh({ size, centre, cell, grounds: field, bedHeight: 0, holeDepth: 0 }), shade.material)
   group.name = 'grounds'
@@ -193,6 +271,10 @@ export function createSurfaces({
   mesh.castShadow = relief || !!edges.length || !!options.weather
   const nearGeometry = mesh.geometry,
     view = new Vector3()
+  owner.local.push(nearGeometry)
+  const details = { nearGeometry, owner, reveal: usesReveal(list, options.living),
+    wetness: options.living !== false && options.living?.wetness !== false }
+  surfaceDetails.set(mesh, details)
   // Scatter follows the same two triangles per cell as the visible grid.
   const positions = nearGeometry.attributes.position
   const cols = Math.ceil(size[0] / cell),
@@ -218,21 +300,30 @@ export function createSurfaces({
   const contact = shadeLeaves || (meadow && list[1].surface.winterGrass)
     ? gravelContact({ mesh, quality }, ...centre, Math.max(...size))
     : null
+  owner.local.push(contact)
   const dressing = baked && list[0].surface.name === 'rammedEarth' && (list.length === 1 || meadow)
     ? soilCover(baked.grid, onMesh, options.imprints, grounds.seed ?? 815, meadow && list[1].mask, contact)
     : list.length === 1 || list[0].surface.name === 'fieldConcrete'
-      ? list[0].surface.dress?.(size, centre, onMesh, options.imprints?.overview, baked?.grid, quality, shade.material)
+      ? dressLayer(list[0], size, centre, onMesh, options.imprints?.overview, baked?.grid, quality, shade.material, site ?? undefined)
       : null
-  if (dressing) group.add(dressing)
+  if (dressing) {
+    if (dressing.geometry !== nearGeometry) owner.local.push(dressing.geometry)
+    if (dressing.material !== shade.material) owner.local.push(dressing.material)
+    if (dressing.isInstancedMesh) owner.local.push(dressing)
+    group.add(dressing)
+  }
   nearGeometry.computeVertexNormals()
   const farGeometry =
     !baked && mesh.castShadow && cell < 0.075
       ? buildMesh({ size, centre, cell: 0.1, grounds: field, bedHeight: 0, holeDepth: 0 })
       : null
+  owner.local.push(farGeometry)
   farGeometry?.computeVertexNormals()
   const main = (x, z) => {
       const w = weights(x, z)
-      return w.indexOf(Math.max(...w))
+      let best = 0
+      for (let i = 1; i < w.length; i++) if (w[i] > w[best]) best = i
+      return best
     },
     has = (key) => list.some((l) => l.surface[key]),
     inside = (x, z) => x >= x0 && z >= z0 && x <= x0 + size[0] && z <= z0 + size[1]
@@ -247,24 +338,32 @@ export function createSurfaces({
           onMesh,
           (x, z) => {
             const l = list[main(x, z)]
-            return l.surface.depth(...toLayer(l, x, z)) * l.scale
+            return atLayer(l, x, z, l.surface.depth) * l.scale
           },
           list.length === 1 ? list[0].surface.name : null,
-          pocket ? caps : null,
+          pocket || forest ? caps : null,
           shadeLeaves && contact,
         )
       : null
+  owner.local.push(scatter)
   if (scatter) group.add(scatter.group)
   let blades = null,
     stones = null,
     clods = null,
+    crystals = null,
     level = ''
   function setQuality(name) {
-    const q = QUALITY[name]
-    if (!q) throw new RangeError(`Unknown quality "${name}"`)
+    const q = qualitySettings(name)
     if (name === level) return
+    const previousStones = stones, previousClods = clods
     level = name
     shade.setQuality(name)
+    if (name === 'high' && !crystals && !baked && site && list[0].surface.name === 'snow') {
+      crystals = snowCrystals(centre, onMesh, inside, shade.info)
+      owner.local.push(crystals)
+      group.add(crystals.group)
+    }
+    if (crystals && name !== 'high') crystals.group.visible = false
     if (dressing?.userData.coverCuts) {
       const { geometry, userData } = dressing
       geometry.setDrawRange(0, userData.coverCuts[name] ?? geometry.attributes.position.count)
@@ -295,7 +394,7 @@ export function createSurfaces({
             // A tuft can lean out onto the less grassy side of a blend.
             layer = verge ?? list[main(x, z)]
           }
-          return !layer.surface.turf || layer.surface.turf(...toLayer(layer, x, z))
+          return !layer.surface.turf || atLayer(layer, x, z, layer.surface.turf)
         },
         centre,
         size,
@@ -311,6 +410,7 @@ export function createSurfaces({
     }
     if (q.stones && !stones && has('stones')) {
       stones = createStones({
+        wetness: details.wetness ? shade.uniforms.gWet : null,
         at: top,
         path: (x, z) => inside(x, z) && (!pocket || !caps(x, z)[2]) && scattered('stones', x, z),
         loose: (x, z) => shade.info.get(x, z, 0),
@@ -334,9 +434,10 @@ export function createSurfaces({
           if (w?.growth === 'lava' && deposit.sample(x, z, 0) > .12) return null
           if (crust && deposit.sample(x, z, 1) < 0.25) return null
           if (!k || (k.buried && deposit?.sample(x, z, 0) > 0.44)) return null
-          return k.accept && !k.accept(...toLayer(l, x, z)) ? null : k
+          return k.accept && !atLayer(l, x, z, k.accept, k) ? null : k
         },
         mineral: shade.uniforms.gMineral,
+        wetness: details.wetness ? shade.uniforms.gWet : null,
         kinds: list.map((l) => l.surface.clods).filter(Boolean),
         centre,
         size,
@@ -346,6 +447,8 @@ export function createSurfaces({
     if (clods) clods.group.visible = q.stones
     if (stones) stones.group.visible = q.stones
     shade.uniforms.gStones.value = q.stones && stones ? 1 : 0
+    details.blades = blades?.material
+    details.onQuality?.(previousStones !== stones && stones.group, previousClods !== clods && clods.group)
   }
   // Reserve the continuous mesh, then apportion the remaining triangles
   // across nearby detail, counting a shadow submission for every caster.
@@ -353,57 +456,96 @@ export function createSurfaces({
   const hasTallGrass = has('turf') || (list[0].surface.name === 'lawn' && list[1]?.surface.name === 'rammedEarth')
   let fixedCost = 0
   baked?.water?.traverse(m => { fixedCost += m.geometry.attributes.position.count / 3 })
-  const batches = []
   function budget() {
     let available = 495000 - fixedCost - (mesh.geometry.index.count / 3) * (mesh.castShadow ? 2 : 1)
-    if (dressing) available -= 2 * Math.min(dressing.geometry.drawRange.count, dressing.geometry.attributes.position.count) / 3
-    if (stones?.group.visible) stones.group.count = stones.count
-    let used = 0,
-      weighted = 0,
-      n = 0
-    for (let i = 0; i < group.children.length; i++) {
-      const child = group.children[i]
-      // Applications may attach their own meshes or groups to the ground.
-      if (
-        !child.visible ||
-        (child !== scatter?.group && child !== blades?.group && child !== clods?.group && child !== stones?.group)
-      )
-        continue
-      for (let j = 0; j < (child.isMesh ? 1 : child.children.length); j++) {
-        const m = child.isMesh ? child : child.children[j]
-        if (!m.visible) continue
-        const g = m.geometry
-        const count = m.isInstancedMesh ? m.count : g.isInstancedBufferGeometry ? g.instanceCount : 1
-        const triangles =
-          (Math.min(g.drawRange.count, g.index?.count ?? g.attributes.position.count) / 3) *
-          count *
-          (m.castShadow ? 2 : 1)
-        const sphere = m.isInstancedMesh ? m.boundingSphere : g.boundingSphere
-        const d = Math.max(0, view.distanceTo(sphere.center) - sphere.radius * 0.65)
-        const priority =
-          (pocket && child === stones?.group ? 0.085 : child === blades?.group && hasTallGrass ? 2.45 : 1) /
-          (1 + d * d * 0.58)
-        m.userData.detailWeight = priority
-        batches[n++] = m
-        used += triangles
-        weighted += priority * triangles
-      }
+    if (crystals?.group.visible) {
+      const meshes = crystals.group.children
+      for (let i = 0; i < meshes.length; i++) available -= meshes[i].count * meshes[i].geometry.attributes.position.count / 3
     }
-    batches.length = n
-    if (used <= available) return
-    const factor = Math.max(0, available) / weighted
-    for (let i = 0; i < n; i++) {
-      const m = batches[i],
-        g = m.geometry
-      const keep = Math.min(1, factor * m.userData.detailWeight)
-      if (m.isInstancedMesh) m.count = Math.floor(m.count * keep)
-      else if (g.isInstancedBufferGeometry) g.instanceCount = Math.floor(g.instanceCount * keep)
-      else setLitterRange(g, g.drawRange.count * keep)
+    if (dressing) {
+      const g = dressing.geometry
+      available -= Math.min(g.drawRange.count, g.index?.count ?? g.attributes.position.count) / 3 *
+        (dressing.castShadow ? 2 : 1)
+    }
+    if (stones?.group.visible) stones.group.count = stones.count
+    // Count once. Revisit the live batches only when over budget. This
+    // keeps neither a growing list nor extra properties on visible meshes.
+    let used = 0, weighted = 0, factor = 1
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < group.children.length; i++) {
+        const child = group.children[i]
+        // Applications may attach their own meshes or groups to the ground.
+        if (
+          !child.visible ||
+          (child !== scatter?.group && child !== blades?.group && child !== clods?.group && child !== stones?.group)
+        )
+          continue
+        for (let j = 0; j < (child.isMesh ? 1 : child.children.length); j++) {
+          const m = child.isMesh ? child : child.children[j]
+          if (!m.visible) continue
+          const g = m.geometry
+          const sphere = m.isInstancedMesh ? m.boundingSphere : g.boundingSphere
+          const c = sphere.center
+          const x = view.x - c.x, y = view.y - c.y, z = view.z - c.z
+          const d = Math.max(0, Math.sqrt(x * x + y * y + z * z) - sphere.radius * 0.65)
+          const priority =
+            (pocket && child === stones?.group ? 0.085 : child === blades?.group && hasTallGrass ? 2.45 : 1) /
+            (1 + d * d * 0.58)
+          if (!pass) {
+            const count = m.isInstancedMesh ? m.count : g.isInstancedBufferGeometry ? g.instanceCount : 1
+            const triangles = Math.min(g.drawRange.count, g.index?.count ?? g.attributes.position.count) / 3 *
+              count * (m.castShadow ? 2 : 1)
+            used += triangles
+            weighted += priority * triangles
+          } else {
+            const keep = Math.min(1, factor * priority)
+            if (m.isInstancedMesh) m.count = Math.floor(m.count * keep)
+            else if (g.isInstancedBufferGeometry) g.instanceCount = Math.floor(g.instanceCount * keep)
+            else setLitterRange(g, g.drawRange.count * keep)
+          }
+        }
+      }
+      if (pass || used <= available || !weighted) return
+      factor = Math.max(0, available) / weighted
     }
   }
+  let updateLitter
+  function updateView(camera) {
+    if (camera.getWorldPosition) camera.getWorldPosition(view)
+    else view.copy(camera.position)
+    group.worldToLocal(view)
+    updateLitter?.(view, camera)
+    const dx = Math.max(0, Math.abs(view.x - centre[0]) - size[0] / 2)
+    const dz = Math.max(0, Math.abs(view.z - centre[1]) - size[1] / 2)
+    const far = dx * dx + dz * dz + (view.y - centreHeight) ** 2 > 121
+    if (farGeometry && (mesh.geometry === nearGeometry || mesh.geometry === farGeometry))
+      mesh.geometry = far ? farGeometry : nearGeometry
+    if (crystals && level === 'high') {
+      if (dx > .75 || dz > .75) crystals.group.visible = false
+      else crystals.update(view, shade.uniforms.gWearAll.value)
+    }
+    if (stones) {
+      stones.group.visible = dx*dx+dz*dz < 49 && !far && QUALITY[level].stones
+      shade.uniforms.gStones.value = +stones.group.visible
+    }
+    if (clods && relief) clods.group.visible = !far && QUALITY[level].stones
+    if (clods?.group.visible) clods.update(view)
+    blades?.update(camera)
+    scatter?.update(view, Math.min(5, QUALITY[level].blades * 0.5))
+    budget()
+  }
   const centreHeight = top(...centre)
+  const setSun = localSun(group, shade.uniforms.gSun)
+  // Keep the mesh lifetime separate from textures shared by material clones.
+  owner.onRelease(() => {
+    surfaceDetails.delete(mesh)
+    blades?.dispose()
+    stones?.dispose()
+    clods?.dispose()
+    group.removeFromParent()
+  })
   setQuality(quality)
-  return {
+  const result = {
     group,
     grid: baked?.grid,
     mesh,
@@ -412,7 +554,7 @@ export function createSurfaces({
     setQuality,
     setWetness: shade.setWetness,
     setWear: shade.setWear,
-    setSun: shade.setSun,
+    setSun,
     setContacts: (inputs) => shade.setContacts(caps ? [...inputs, options.contacts.at(-1)] : inputs),
     setCover: shade.setCover,
     get quality() {
@@ -428,12 +570,13 @@ export function createSurfaces({
       grounds.sample(x, z, scratch)
       const hit = baked?.grid.query(x,z,scratch)
       out.height = hit ? hit.y : top(x,z)
-      out.normal = hit ? [hit.nx, hit.ny, hit.nz] : normal(x,z)
+      // Callers may retain a normal when they reuse the surrounding result.
+      out.normal = hit ? [hit.nx, hit.ny, hit.nz] : normal(x, z)
       out.name = s.name
       out.kind = s.step.kind
       out.material = s.step.material
       out.hard = s.step.hard
-      out.depth = s.depth(...toLayer(l, x, z)) * l.scale
+      out.depth = atLayer(l, x, z, s.depth) * l.scale
       out.wet = Math.max(
         0,
         Math.min(1, shade.info.get(x, z, 1) + shade.uniforms.gWet.value * (0.62 + 0.45 * scratch.wet)),
@@ -446,40 +589,17 @@ export function createSurfaces({
       return out
     },
     update(camera, seconds = 0) {
-      if (!camera) {
-        shade.uniforms.gTime.value = seconds
-        return
-      }
-      if (camera.getWorldPosition) camera.getWorldPosition(view)
-      else view.copy(camera.position)
-      const dx = Math.max(0, Math.abs(view.x - centre[0]) - size[0] / 2)
-      const dz = Math.max(0, Math.abs(view.z - centre[1]) - size[1] / 2)
-      const far = dx * dx + dz * dz + (view.y - centreHeight) ** 2 > 121
-      if (farGeometry) mesh.geometry = far ? farGeometry : nearGeometry
-      if (stones && edges.length) {
-        stones.group.visible = !far && QUALITY[level].stones
-        shade.uniforms.gStones.value = +stones.group.visible
-      }
-      if (clods && relief) clods.group.visible = !far && QUALITY[level].stones
-      if (clods?.group.visible) clods.update(view)
       shade.uniforms.gTime.value = seconds
-      blades?.update(camera)
-      scatter?.update(view, Math.min(5, QUALITY[level].blades * 0.5))
-      budget()
+      setSun()
+      if (camera) updateView(camera)
     },
-    dispose() {
-      baked?.dispose()
-      dressing?.geometry.dispose()
-      dressing?.material.dispose()
-      scatter?.dispose()
-      contact?.dispose()
-      nearGeometry.dispose()
-      farGeometry?.dispose()
-      shade.dispose()
-      blades?.dispose()
-      stones?.dispose()
-      clods?.dispose()
-      group.removeFromParent()
-    },
+    dispose: shade.dispose,
   }
+  if (litter) {
+    updateLitter = settleLitter(result, {
+      size, centre, contacts, floor: onMesh, catchment: deposit, fields: shade.info, info: caps || contacts.length ? shade.info : null,
+      slab: list.length === 1 && list[0].surface.name === 'slabs',
+    }, litter)
+  }
+  return result
 }

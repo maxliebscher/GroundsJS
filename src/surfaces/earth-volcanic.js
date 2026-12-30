@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Updated baked colour and the distance fade of volcanic grains.
 import { debris, fragmentFinish } from './earth-debris.js'
 import { swellNoise as noise, smooth } from './base.js'
 
@@ -63,13 +64,13 @@ export const scoriaFinish = `
     s.rough=mix(.99,.31,drainage);
     float cavities=smoothstep(.55,.78,.62*glass.g+.38*lag.g);
     vec3 sand=mix(vec3(.09,.094,.104),vec3(.224,.211,.195),fines);
-    s.colour=(sand+.56*bakedPixel.rgb*bakedPixel.rgb)
+    s.colour=(sand+.56*bakedPixel.rgb)
       *(.32+.83*glass.b+.57*lag.r)*(1.-.56*cavities);
     s.ao=1.-.36*bakedPixel.a-.27*cavities;
     s.lit=1.-.17*bakedPixel.a;
     s.slope=bakedSlope+.65*(glass.rb-.5)+.47*(lag.gb-.5);
     float distant=smoothstep(4.,12.,gDist);
-    s.colour=mix(s.colour,sand+.54*bakedPixel.rgb*bakedPixel.rgb,distant);
+    s.colour=mix(s.colour,sand+.54*bakedPixel.rgb,distant);
     s.slope=mix(s.slope,bakedSlope,distant);
     // Aggregate the highlights from the coarse crest before the individual
     // caps disappear into a pixel. Keep fine sand in the troughs quieter.
@@ -77,7 +78,7 @@ export const scoriaFinish = `
     vec3 aggregate=hash4(ivec2(floor(rubble)),1453u).rgb;
     float facet=1.-smoothstep(.21,.56,length(fract(rubble)-.5));
     aggregate=mix(vec3(.5,.5,.577),aggregate,facet);
-    float resolve=distant*(1.-smoothstep(.067,.17,gFp))*(.24+.56*crest);
+    float resolve=distant*(1.-smoothstep(.25,.5,gFp*13.4))*(.24+.56*crest);
     s.colour*=1.+resolve*(1.71*aggregate.b*aggregate.b-.57);
     s.slope+=resolve*(aggregate.rg-.5)*.81;
     // Keep an integrated colour for unresolved pumice and dark troughs.
@@ -88,7 +89,7 @@ export const scoriaFinish = `
     s.slope*=1.-.52*drainage;
     vec2 gravel=mat2(.72,.69,-.69,.72)*p*19.;
     float fleck=hash4(ivec2(floor(gravel)),1234u).r;
-    float flank=smoothstep(.011,.026,gFp)*(1.-smoothstep(.043,.11,gFp));
+    float flank=smoothstep(.011,.026,gFp)*(1.-smoothstep(.25,.5,gFp*19.));
     s.colour*=1.+flank*(fleck-.5)*(.61+drift);
     #if LEVEL > 0
     // Fine load settles in streaks between bars. Leave a dark lag

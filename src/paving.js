@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 // Setts, slabs and kerbs laid stone by stone along a line, instanced in chunks with two levels of detail. Metres, y up.
+import { checkScale, groundFrame } from './lighting.js'
+import { ownMaterial } from './ownership.js'
 import { BufferAttribute, BufferGeometry, Color, DataTexture, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, RepeatWrapping, RGBAFormat, Vector3 } from 'three'
 
 function stream(seed) {
@@ -53,7 +55,7 @@ function stone(K, size, seed, low) {
   return g.setIndex(idx)
 }
 
-function grain(size = 256) {
+function grainPixels(size) {
   const r = stream(11), data = new Uint8Array(size * size * 4)
   for (let c = 0; c < 4; c++) {
     const sum = new Float32Array(size * size)
@@ -68,7 +70,14 @@ function grain(size = 256) {
     for (const v of sum) { lo = Math.min(lo, v); hi = Math.max(hi, v) }
     sum.forEach((v, i) => { data[i * 4 + c] = 255 * (v - lo) / (hi - lo) })
   }
-  const t = new DataTexture(data, size, size, RGBAFormat)
+  return data
+}
+
+// Paving has a different seed and octave mix from the ground noise.
+let tile
+function grain() {
+  tile ??= grainPixels(256)
+  const t = new DataTexture(tile.slice(), 256, 256, RGBAFormat)
   t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true
   return t
 }
@@ -77,12 +86,19 @@ function grain(size = 256) {
  * Stone with grain, worn polish and damp patches in world space. `stoneState` holds damp and wear of each stone from 0 to 1.
  * The shader part needs `WebGLRenderer`.
  */
-export function createPavingMaterial({ roughness = 0.86, bump = 0.5, ...options } = {}) {
+export function createPavingMaterial(options) {
+  return pavingMaterial(options, false)
+}
+
+function pavingMaterial({ roughness = 0.86, bump = 0.5, ...options } = {}, local) {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness, ...options }), map = { value: grain() }
+  // Generated paving follows its group. A standalone host uses world coordinates.
+  const point = local ? 'pavePoint' : '(modelMatrix * pavePoint)'
+  const basis = local ? groundFrame : 'mat3(viewMatrix)'
   m.onBeforeCompile = s => {
     s.uniforms.stoneGrain = map
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n#ifdef USE_INSTANCING\nattribute vec2 stoneState;\n#endif\nvarying vec2 vStone; varying vec3 vPave;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 pavePoint = vec4(transformed, 1.); vStone = vec2(0.);\n#ifdef USE_INSTANCING\npavePoint = instanceMatrix * pavePoint; vStone = stoneState;\n#endif\nvPave = (modelMatrix * pavePoint).xyz;')
+      .replace('#include <project_vertex>', `#include <project_vertex>\nvec4 pavePoint = vec4(transformed, 1.); vStone = vec2(0.);\n#ifdef USE_INSTANCING\npavePoint = instanceMatrix * pavePoint; vStone = stoneState;\n#endif\nvPave = ${point}.xyz;`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vStone; varying vec3 vPave; uniform sampler2D stoneGrain; float paveRough;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 pq = vPave.xz + vPave.y * .7; vec4 pa = texture2D(stoneGrain, pq * .17), pb = texture2D(stoneGrain, pq * 1.9 + .3), pc = texture2D(stoneGrain, pq * 6.1);
@@ -92,10 +108,11 @@ export function createPavingMaterial({ roughness = 0.86, bump = 0.5, ...options 
         paveRough = clamp(${roughness.toFixed(3)} + (pb.a - .5) * .3 + (pc.b - .5) * .16 - .3 * vStone.y - .55 * damp, .12, 1.);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = paveRough;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = normalize(normal + mat3(viewMatrix) * vec3(pc.a - .5 + (pb.b - .5) * .6, 0., pc.b - .5 + (pb.a - .5) * .6) * ${bump.toFixed(3)});`)
+        normal = normalize(normal + ${basis} * vec3(pc.a - .5 + (pb.b - .5) * .6, 0., pc.b - .5 + (pb.a - .5) * .6) * ${bump.toFixed(3)});`)
+    if (local) s.fragmentShader = 'uniform mat4 modelViewMatrix;\n' + s.fragmentShader
   }
-  m.customProgramCacheKey = () => `paving-${roughness}-${bump}`
-  m.addEventListener('dispose', () => map.value.dispose())
+  m.customProgramCacheKey = () => `paving-${roughness}-${bump}-${local}`
+  ownMaterial(m).keep(map.value)
   return m
 }
 
@@ -186,7 +203,7 @@ export function createPaving({ kind = 'setts', line, band = [-1, 1], height = ()
       chunks.get(key).push(s); stones.push(s)
     }
   }
-  const mean = [(K.length[0] + K.length[1]) / 2 - K.gap, C - K.gap], group = new Group(), shapes = { near: [1, 2, 3].map(i => stone(K, mean, i, false)), far: [stone(K, mean, 1, true)] }, own = !material, skin = material ?? createPavingMaterial(), parts = []
+  const mean = [(K.length[0] + K.length[1]) / 2 - K.gap, C - K.gap], group = new Group(), shapes = { near: [1, 2, 3].map(i => stone(K, mean, i, false)), far: [stone(K, mean, 1, true)] }, own = !material, skin = material ?? pavingMaterial({}, true), parts = []
   group.name = 'paving'
   for (const list of chunks.values()) {
     const part = { near: new Group(), far: new Group(), centre: new Vector3(), reach: 0 }
@@ -209,7 +226,8 @@ export function createPaving({ kind = 'setts', line, band = [-1, 1], height = ()
     group, material: skin, stones, get count() { return stones.length },
     /** Swaps chunks between full stones and plain ones by the distance to the camera. */
     update(camera) {
-      group.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld))
+      checkScale(group)
+      group.worldToLocal(camera.getWorldPosition(eye))
       for (const p of parts) { const close = eye.distanceTo(p.centre) - p.reach < near; p.near.visible = close; p.far.visible = !close }
     },
     dispose() { group.traverse(m => { if (m.isInstancedMesh) { m.geometry.dispose(); m.dispose() } }); if (own) skin.dispose(); group.removeFromParent() }

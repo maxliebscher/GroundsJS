@@ -4,11 +4,12 @@
 import { DataTexture, RedFormat, LinearFilter, LinearMipmapLinearFilter, BufferGeometry, Float32BufferAttribute,
   Mesh } from 'three'
 import { hash4 } from '../hash.js'
-
+import { ownMaterial } from '../ownership.js'
 
 // Bake soft occlusion from the actual accepted footprints. The ground
 // alone samples it so an overhanging shard never darkens its own top.
 export function contacts(material, width, depth, quality) {
+  const owner = ownMaterial(material, true)
   const scale = Math.min(quality === 'high' ? 54 : 26, 2048 / Math.max(width, depth))
   const w = Math.ceil(width * scale),
     h = Math.ceil(depth * scale)
@@ -25,7 +26,7 @@ export function contacts(material, width, depth, quality) {
     shader.uniforms.earthContact = { value: map }
     shader.fragmentShader = '#define EARTH_CONTACT\nuniform sampler2D earthContact;\n' + shader.fragmentShader
   }
-  material.addEventListener('dispose', () => map.dispose())
+  owner.keep(map)
   return (x, z, r, aspect, cos, sin) => {
     const x0 = Math.max(0, Math.floor((x - r) * w / width))
     const z0 = Math.max(0, Math.floor((z - r) * h / depth))
@@ -45,7 +46,7 @@ export function contacts(material, width, depth, quality) {
 // Large fragments persist beyond the small clod draw range. The lowest ring
 // intersects the bed, carrying a darker contact band up the buried face.
 export function debris(density, slate = false, shingle = false, gravel = null, chipScale = 1, grading = null) {
-  return ([width, depth], [cx, cz], height, overview, grid, quality, groundMaterial) => {
+  return ([width, depth], [cx, cz], height, overview, grid, quality, groundMaterial, site, frame) => {
     const positions = [],
       colours = [],
       indices = []
@@ -56,7 +57,11 @@ export function debris(density, slate = false, shingle = false, gravel = null, c
     const material = groundMaterial.clone()
     material.onBeforeCompile = groundMaterial.onBeforeCompile
     material.customProgramCacheKey = groundMaterial.customProgramCacheKey
-    const stamp = contacts(groundMaterial, width, depth, quality)
+    const paint = contacts(groundMaterial, frame?.width ?? width, frame?.depth ?? depth, quality)
+    const stamp = frame ? (x,z,r,aspect,c,s) => {
+      paint(frame.x(x,z)+frame.width/2, frame.z(x,z)+frame.depth/2, r*frame.scale, aspect,
+        c*frame.cos-s*frame.sin, s*frame.cos+c*frame.sin)
+    } : (x,z,r,aspect,c,s) => paint(x-left,z-bottom,r,aspect,c,s)
     for (let i = Math.floor(left / pitch); i < (left + width) / pitch; i++) {
       for (let j = Math.floor(bottom / pitch); j < (bottom + depth) / pitch; j++) {
         const [u, v, size, keep] = hash4(i, j, 971)
@@ -66,6 +71,7 @@ export function debris(density, slate = false, shingle = false, gravel = null, c
         const [a, b, c, tone] = hash4(i, j, 972)
         const radius = shingle ? .024 + .154 * size ** 2.8 : slate ? .048 + .32 * size ** 1.73 : .038 + .45 * size ** 3.8
         const r = grading ? radius * grading(x, z, size) : radius
+        if (frame && !frame.inside(x,z,r)) continue
         if (Math.abs(x - cx) + r > width / 2 || Math.abs(z - cz) + r > depth / 2) continue
         // Larger boulders settle under their own weight while the current
         // exposes one shoulder. Slates retain their thin cleavage edge.
@@ -80,7 +86,7 @@ export function debris(density, slate = false, shingle = false, gravel = null, c
         const spin = slate ? 2.71 * (a - .5) + .52 * Math.sin(z * 1.6) : a * 6.28,
           cos = Math.cos(spin),
           sin = Math.sin(spin)
-        stamp(x - left, z - bottom, 1.42 * r, (slate ? .36 : .63) + .35 * b, cos, sin)
+        stamp(x, z, 1.42 * r, (slate ? .36 : .63) + .35 * b, cos, sin)
         const h = r * (slate ? .054 + .19 * c : shingle ? .31 + .72 * c : .38 + .47 * c)
         for (let k = 0; k < sides; k++) {
           const [cut, tip, warp] = hash4(i, j, 980 + k)
@@ -131,12 +137,13 @@ export function debris(density, slate = false, shingle = false, gravel = null, c
           const x = (i + u) * spacing, z = (j + v) * spacing
           if (keep > gravel(x, z, height)) continue
           const r = chipScale * (.012 + .037 * size ** 1.8)
+          if (frame && !frame.inside(x,z,r)) continue
           if (Math.abs(x - cx) + r > width / 2 || Math.abs(z - cz) + r > depth / 2) continue
           const [a, b, c, tone] = hash4(i, j, 1212)
           const spin = slate ? 1.94 * (a - .5) + .43 * Math.sin(z * 2.8) : 6.28 * a
           const cos = Math.cos(spin), sin = Math.sin(spin)
           const l = .11 + .43 * tone ** 2, aspect = slate ? .23 + .41 * b : .48 + .49 * b
-          stamp(x - left, z - bottom, 1.52 * r, aspect, cos, sin)
+          stamp(x, z, 1.52 * r, aspect, cos, sin)
           const start = positions.length / 3
           const rise = r * (slate ? .08 + .25 * c : .34 + .57 * c)
           const split = shingle && size > .57 && quality === 'high'
@@ -178,7 +185,7 @@ export const fragmentFinish = `
       s.lit*=1.-.57*footprint;
     #endif
     if(gState.x<0.){
-      vec3 face=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+      vec3 face=gFace(dFdx(gWp),dFdy(gWp));
       vec3 grain=mix(gTex(p*1.36,1.36),mix(gTex(gWp.xy*1.36,1.36),
         gTex(gWp.zy*1.36,1.36),smoothstep(.26,.82,face.x)),1.-smoothstep(.22,.91,face.y));
       float vein=smoothstep(.04,.12,abs(fract(gWp.y*59.+grain.r*.62+p.x*3.)-.5));

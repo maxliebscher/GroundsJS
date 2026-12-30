@@ -1,30 +1,42 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for field impressions, fractured cement, trodden mud and ragged root margins.
+import { qualitySettings } from './quality.js'
+import { grainTexture } from './snow/habits.js'
+import { siteFields } from './surfaces/history.js'
 import { growthDefines } from './moss.js'
 import {wheelGLSL} from './wheel-map.js'
 import {soleGLSL} from './sole-map.js'
 import { mineralMap, mineralGLSL, needleMap } from './mineral.js'
-import { bakeLayer } from './surfaces/bake.js'
-import { accumulation, weatherField, weatherGLSL } from './weather.js'
+import { bakeLayer, humusBias } from './surfaces/bake.js'
+import { driftGLSL, revealGLSL, revealLayer, usesReveal } from './surfaces/reveal.js'
+import { accumulation, checkWeather, weatherField, weatherGLSL } from './weather.js'
+import { checkArea, checkSun, finite } from './validation.js'
 import {
-  ClampToEdgeWrapping,
   Color,
-  DataTexture,
+  DataUtils,
   FloatType,
-  LinearFilter,
+  HalfFloatType,
+  UnsignedByteType,
   MeshStandardMaterial,
-  RGBAFormat,
   Vector2,
   Vector3,
   Vector4,
 } from 'three'
 import { contactField } from './contacts.js'
+import { FieldTexture, fieldUpload, shaderFields } from './fields.js'
 import { INPUT_GLSL } from './shading.js'
 import { getSurface } from './surfaces/index.js'
 import { noiseTexture } from './textures.js'
+import { buildWithMaterial, checkHost, copyHost, ownerOf } from './ownership.js'
 import { TRACK_GLSL, trackField } from './tracks.js'
+
+// Keep frequently written numbers in a shape separate from texture and
+// vector uniforms. This lets engines store a double in place instead of
+// allocating a boxed number on each time or weather update.
+class Scalar {
+  constructor(value) { this.value = value }
+}
 
 const LEVELS = { high: 2, medium: 1, low: 0 },
   RELIEF = { high: 9, medium: 0, low: 0 }
@@ -46,19 +58,22 @@ export function readLayers(layers) {
       tint = o.tint == null ? null : Array.isArray(o.tint) ? o.tint : new Color(o.tint).toArray()
     if (!surface?.glsl) throw new TypeError('A layer needs a surface name or description')
     if (i && typeof o.mask !== 'function') throw new TypeError(`Layer ${i} (${surface.name}) needs a mask from 0 to 1`)
-    if (!(scale > 0) || !Number.isFinite(angle)) throw new RangeError('Invalid layer angle or scale')
+    if (!(scale > 0) || !Number.isFinite(scale) || !Number.isFinite(angle)) throw new RangeError('Invalid layer angle or scale')
     if (surface.world && (angle || scale !== 1)) throw new RangeError(`${surface.name} cannot be turned or scaled`)
     if (tint && !(tint.length === 3 && tint.every((v) => v >= 0 && Number.isFinite(v))))
       throw new RangeError('A tint is a colour or three linear factors')
     return { surface, mask: i ? o.mask : null, tint, angle, scale, cos: Math.cos(angle), sin: Math.sin(angle) }
   })
 }
-/** World point in the frame of a layer. */
-export const toLayer = (l, x, z) => [(x * l.cos + z * l.sin) / l.scale, (z * l.cos - x * l.sin) / l.scale]
+/** Sample a layer without allocating a coordinate pair at each point. */
+export function atLayer(l, x, z, sample, owner = l.surface) {
+  return sample.call(owner, (x * l.cos + z * l.sin) / l.scale, (z * l.cos - x * l.sin) / l.scale)
+}
 
 export { chunk as surfaceChunks }
 function chunk(layers) {
-  const list = layers.flatMap((l, i) => (l.surface.paint ? [`uniform sampler2D gBake${i};`] : [])),
+  const list = layers.map((l, i) => `uniform vec3 gFrame${i}, gLayerTint${i};` +
+      (l.surface.paint ? ` uniform sampler2D gBake${i};` : '')),
     add = (s) => {
       if (s && !list.includes(s)) list.push(s)
     }
@@ -68,49 +83,105 @@ function chunk(layers) {
     add(surface.pars)
     add(surface.glsl)
   }
-  return list.join('\n')
-}
-function main(layers, state, upOnly, extra, tracks, weather, caps) {
-  const finish = ({ surface, tint }) =>
-      (tracks && surface.family === 'loose' && !surface.maps ? ' tracks(t);' : '') +
-      (tint ? ` t.colour *= vec3(${tint.map(num).join(', ')});` : ''),
-    call = (layer) => {
-      const { surface, scale } = layer
-      if (!surface.paint) return body(layer) + finish(layer)
-      return (
-        `gDx=wx; gDy=wy; gFp=fp; gV=V; readBake(gBake${layers.indexOf(layer)},p,${num(surface.relief * scale)}); ${surface.name}Surface(mat2(${num(layer.cos)},${num(-layer.sin)},${num(layer.sin)},${num(layer.cos)})*p/${num(scale)},t); t.depth *= ${num(scale)};` +
-        finish(layer)
-      )
+  if (layers.length > 1) add(revealGLSL)
+  if (layers.some((l, i) => i && l.surface.name === 'sand')) add(driftGLSL)
+  // Keep two-argument track reads bilinear in custom surfaces. Commas
+  // inside the UV expression belong to nested calls, not a mip bias.
+  return list.join('\n').replace(/\btexture(?:2D)?\s*\(\s*gTrack\s*,/g, (call, start, code) => {
+    let depth = 0
+    for (let i = start + call.length; i < code.length; i++) {
+      if (code[i] === '(') depth++
+      else if (code[i] === ')' && depth-- === 0) return 'linearField(gTrack,'
+      else if (code[i] === ',' && !depth) break
     }
-  const body = ({ surface, cos, sin, scale }) =>
-    surface.world
-      ? `gDx = wx; gDy = wy; gFp = fp; gV = V; gSunL = gSun; gLit = 1.; gAo = 1.; ${surface.shader ?? surface.name}Surface(p, t); if (t.wets < .5 || ${!!surface.maps}) { t.ao = gAo; t.lit = gLit; }`
-      : `{ const mat2 R = mat2(${num(cos)}, ${num(-sin)}, ${num(sin)}, ${num(cos)}); gDx = R*wx/${num(scale)}; gDy = R*wy/${num(scale)}; gFp = fp/${num(scale)}; gV = vec3(R*V.xz, V.y).xzy; gSunL = vec3(R*gSun.xz, gSun.y).xzy; ${surface.shader ?? surface.name}Surface(R*p/${num(scale)}, t); t.slope = t.slope*R; }`
+    return call
+  })
+}
+
+// The atlas follows the patch. Turn its slope into layer coordinates before
+// adding local grain, then return the combined slope to the ground once.
+export function sampleLayer(surface, i, point = 'p') {
+  const name = surface.shader ?? surface.name
+  const bake = surface.paint
+    ? `readBake(gBake${i},p,${num(surface.relief)}*frame.z); bakedSlope = R*bakedSlope;`
+    : ''
+  return `{
+    vec3 frame = gFrame${i};
+    mat2 R = mat2(frame.x, -frame.y, frame.y, frame.x);
+    ${bake}
+    gDx = R*wx/frame.z; gDy = R*wy/frame.z; gFp = max(1e-7, fp/frame.z);
+    gV = vec3(R*V.xz, V.y).xzy; gSunL = vec3(R*gSun.xz, gSun.y).xzy;
+    ${name}Surface(R*${point}/frame.z, t);
+    t.slope = t.slope*R; t.depth *= frame.z;
+    gDx = wx; gDy = wy; gFp = fp; gV = V; gSunL = gSun;
+  }`
+}
+
+function main(layers, local, upOnly, extra, tracks, weather, caps) {
+  // The mineral finish follows the revealed share. Raw masks would leave
+  // coarse grain on covered wood and smear fine sand over exposed crowns.
+  const mixedSnow = layers.length > 1 && layers.some(l => l.surface.name === 'snow')
+  const wood = layers.some(l => l.surface.family === 'wood')
+  const sand = layers.some(l => l.surface.step.kind === 'sand')
+  function grainWeights(surface, i) {
+    function share(name, on) {
+      const weight = on ? '1.' : '0.'
+      return i ? `${name}=mix(${name},${weight},a);` : `${name}=${weight};`
+    }
+    const weights = (wood ? share('gTimber', surface.family === 'wood') : '') +
+      (mixedSnow ? share('gSnowShare', surface.name === 'snow') : '')
+    if (!sand) return weights
+    // A sandy step can also describe a compacted trail. Preserve its
+    // established projection in each path. Only loose sand opts in here.
+    if (surface.step.kind === 'sand' && surface.name !== 'sand')
+      return weights + `
+#ifdef GROUND_DEPTH
+    ${share('gSand', true)}
+#else
+    ${share('gSand', false)}
+#endif
+`
+    return weights + share('gSand', surface.name === 'sand')
+  }
+  function call({ surface }, i) {
+    const finish = (tracks && surface.family === 'loose' && !surface.maps ? ' tracks(t);' : '') +
+      ` t.colour *= gLayerTint${i};`
+    const name = surface.shader ?? surface.name
+    if (surface.world)
+      return `gDx = wx; gDy = wy; gFp = fp; gV = V; gSunL = gSun; gLit = 1.; gAo = 1.; ${name}Surface(p, t); if (t.wets < .5 || ${!!surface.maps}) { t.ao = gAo; t.lit = gLit; }` + finish
+    return sampleLayer(surface, i) + finish
+  }
   const over = layers
     .slice(1)
     .map(
       (l, k) => `
-    { float m = mask[${k}]; if (m > .002) { Surface t = blank; ${call(l)}
-      // The upper layer settles into the low parts of the lower one first
-      float a = clamp((m + (clamp(-s.depth/${num(Math.max(0.004, layers[k].surface.relief ?? 0.004))}, 0., 1.) - .5 + (edge.g - .5)*.9)*2.*m*(1. - m) - .5)/.16 + .5, 0., 1.);
-      ${layers[k].surface.name === 'lawn' && l.surface.name === 'rammedEarth' ? 'a=smoothstep(.32,.68,m+(.7*edge.g+.3*gTex(p*3.1,3.1).b-.5)*3.1*m*(1.-m));' : ''}
-      ${l.surface.winterGrass ? `// Loose tufts leave little openings onto the bed, even in dense grass.
-      float tuft=.58*edge.g+.42*gTex(p*3.1,3.1).b;
-      a=smoothstep(${l.surface.lean ? '.32,.72' : '.06,.97'},m+(tuft-.5)*(3.6*m*(1.-m)+.34*m));` : ''}
+    { float m = mask[${k}]; if (m > .002) { Surface t = blank; ${call(l, k + 1)}
+      ${revealLayer(layers[k].surface, l.surface,
+        `float a = clamp((m + (clamp(-s.depth/${num(Math.max(0.004, layers[k].surface.relief ?? 0.004))}, 0., 1.) - .5 + (edge.g - .5)*.9)*2.*m*(1. - m) - .5)/.16 + .5, 0., 1.);`)}
+      ${grainWeights(l.surface, k + 1)}
       s.colour = mix(s.colour, t.colour, a); s.slope = mix(s.slope, t.slope, a); s.rough = mix(s.rough, t.rough, a); s.metal = mix(s.metal, t.metal, a); s.ao = mix(s.ao, t.ao, a); s.lit = mix(s.lit, t.lit, a); s.depth = mix(s.depth, t.depth, a); s.pores = mix(s.pores, t.pores, a); s.wets = mix(s.wets, t.wets, a); } }`,
     )
     .join('')
-  return /* glsl */ `{ vec3 wn = inverseTransformDirection(normal, viewMatrix); vec2 p = gWp.xz, wx = dFdx(p), wy = dFdy(p); ${upOnly ? 'if (wn.y > .6)' : ''} {
-    float fx = length(wx), fy = length(wy), fp = min(max(fx, fy), 4.*min(fx, fy)); vec3 V = normalize(cameraPosition - gWp); gDx = wx; gDy = wy; gFp = fp; gDist = distance(cameraPosition, gWp); vec4 info = texture2D(gMap, (p - gBox.xy)/gBox.zw); gI = info.rgb;
+  return /* glsl */ `{ mat3 basis = mat3(${local ? 'modelViewMatrix' : 'viewMatrix'}); float groundScale = ${local ? 'length(modelViewMatrix[0].xyz)' : '1.'}; vec3 wn = normalize(normal*basis); vec2 p = gWp.xz, wx = dFdx(p), wy = dFdy(p);
+    ${upOnly ? 'if (wn.y > .6)' : ''} {
+#if defined(SUN_JOINTS) || defined(SUN_SNOW)
+    gSunHeight=dot(wn,gSun);
+    gSunMatch=step(.9995,dot(gSun,normalize(directionalLights[0].direction*basis)));
+#endif
+    float fx = length(wx), fy = length(wy), fp = max(1e-7, min(max(fx, fy), 4.*min(fx, fy))); vec3 V = normalize(vViewPosition*basis); gDx = wx; gDy = wy; gFp = fp; gDist = length(vViewPosition)/groundScale; vec4 info = texture2D(gMap, (p - gBox.xy)/gBox.zw); gI = info.rgb;
     vec3 edge = gTex(p*.9, .9), spot = gTex(p*.23 + .4, .23); gWear = clamp(gWearAll*2.*info.a, 0., 1.);${tracks ? ' trackStart(p, wx, wy);' : ''}
     const Surface blank = Surface(vec3(.5), vec2(0.), 1., 0., 1., 1., 0., .5, 1.); Surface s = blank; ${layers.length > 1 || extra ? 'vec4 mask = texture2D(gMask, (p - gBox.xy)/gBox.zw);' : ''}
+#ifdef SUN_SNOW
+    gRimeNormal=vec3(gFrame0.x*wn.x+gFrame0.y*wn.z,wn.y,gFrame0.x*wn.z-gFrame0.y*wn.x);
+#endif
+    ${grainWeights(layers[0].surface, 0)}
     ${layers.length > 1 && layers[0].surface.name === 'fieldConcrete' ? `
     // Keep the folded face exposed, but skip the concrete samples
     // wherever the soil above it is opaque.
     if(gState.x<-.5) mask.rg=vec2(0.);
     bakedPixel=vec4(0.);
     if(mask.r<.999)` : ''}
-    { Surface t = blank; ${call(layers[0])} s = t; }${over}
+    { Surface t = blank; ${call(layers[0], 0)} s = t; }${over}
 #ifdef THATCH
     // Fine stems pressed into the bed survive on the flanks, thinning
     // out where the next wheel rolls over the same ground.
@@ -122,6 +193,9 @@ function main(layers, state, upOnly, extra, tracks, weather, caps) {
     s.colour*=1.-.23*roots;
     s.colour=mix(s.colour,straw,thatch);
     s.slope+=(fibre.gb-.5)*thatch;
+#endif
+#ifdef LIVING_WET
+    gLevel=smoothstep(.971,.998,dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.)));
 #endif
     /* ground-depth */
 ${
@@ -155,9 +229,23 @@ ${
 #ifdef GROWTH
     mossUp=abs(wn.y);
 #endif
+#ifdef LIVING_WET
+    // At full coverage even an unmarked bed can carry a film.
+    float wet=clamp(info.g+gWet*(.94+.13*gState.w)+(spot.g-.5)*.26*smoothstep(0.,.35,gWet),0.,1.)*s.wets;
+#else
     float wet = clamp(info.g + gWet*(.62 + .45*gState.w) + (spot.g - .5)*.34*smoothstep(0., .2, gWet), 0., 1.)*s.wets;
+#endif
     if (gDrops > 0. && info.g > .10 && gDist < 9.) { vec2 c = p*23., f = fract(c) - .5; vec4 h = hash4(ivec2(floor(c)), 83u); wet = max(wet, step(1. - gDrops*smoothstep(.10, .55, info.g)*.7, h.x)*smoothstep(.05 + .30*h.y*h.y, .02 + .22*h.y*h.y, length(f + (h.zw - .5)*.62))*smoothstep(9., 4., gDist)*.62*s.wets); }
+    /* ground-litter */
     ${weather ? 'weather(p,gTex(p*5.7+spot.rb*.81,5.7),s,wet);' : ''}
+#ifdef LIVING_WET
+    vec2 bedSlope=s.slope;
+#endif
+#ifdef LITTER_MAT
+    vec3 leafColour=s.colour;
+    vec2 leafSlope=s.slope;
+#endif
+#ifndef SNOW_BED
 #ifdef HEATH
     float pad=smoothstep(.19,.62,texture2D(gDeposit,(p-gBox.xy)/gBox.zw).r);
     vec3 before=s.colour; vec2 beforeSlope=s.slope;
@@ -181,6 +269,16 @@ ${
     mineral(p,wx,wy,s);
     s.colour=mix(skin,s.colour,exposed); s.slope=mix(smoothFace,s.slope,exposed);`
       : layers.length === 1 && layers[0].surface.name === 'crackedClay' ? 'vec3 baseClay=s.colour; vec2 claySlope=s.slope; mineral(p,wx,wy,s); s.colour=mix(baseClay,s.colour,.54); s.slope=mix(claySlope,s.slope,.45);' : 'mineral(p,wx,wy,s);'}
+#endif
+#endif
+#ifdef LITTER_MAT
+    // Pressed leaves preserve a fold and a rib over the soil grain.
+    float matFilter=buried*(.44+.56*smoothstep(.00085,.0028,fp));
+    s.colour=mix(s.colour,leafColour,.76*matFilter);
+    s.slope=mix(s.slope,leafSlope,.64*matFilter);
+#endif
+#ifdef LIVING_WET
+    vec2 grainSlope=s.slope-bedSlope;
 #endif
 #ifdef IMPRINTS
     vec2 dims=vec2(textureSize(gImprint,0));
@@ -207,8 +305,38 @@ ${
     s.colour*=1.-mix(.42,.23,smoothstep(5.,18.,gDist))*smoothstep(.38,.93,gState.x);
     ${wheelGLSL}
 #endif
+#ifdef LIVING_WET
+    // The pore volume responds before a continuous film can exist. The
+    // extra pigment traversal is bounded for bright grains and host tints.
+    if(s.wets>0. && (wet>0. || gPool>0.)){
+      float low=clamp(-s.depth/.009,0.,1.);
+      float pores=clamp(s.pores*(1.-s.metal),0.,1.);
+      float pool=gPool*s.wets;
+      float water=clamp(max(wet,pool),0.,s.wets);
+      float pocket=.44*low+.48*(edge.r-.5)+.37*(spot.r-.5)-.08;
+      water+=water*(1.-water)*pocket;
+      float full=.28+.25*pores;
+      float fill=smoothstep(.025,full,water);
+      float startFilm=full+.13-.046*gWear;
+      float film=smoothstep(startFilm,startFilm+.225,water)*(1.-s.metal);
+      float retreat=gReceding*smoothstep(.0,.11,gWet);
+      float rim=(1.-smoothstep(.006,.036,abs(water-startFilm+.056)))*retreat*(1.-pool);
+      vec3 second=s.colour*(.29+.70*clamp(s.colour,0.,1.));
+      s.colour=mix(s.colour,second,.91*pores*fill)*(1.-.19*pores*rim);
+      s.rough=mix(s.rough,min(s.rough,.151+.083*pores),film);
+      s.rough=mix(s.rough,min(s.rough,.095),pool);
+      // A film follows the bed. Only a level pool hides the bed slopes.
+      float smoothing=max(.73*film,.97*pool);
+      s.slope=s.slope*(1.-.97*pool)-grainSlope*(smoothing-.97*pool);
+      if(pool>0.){
+        vec3 up=normalize((mat3(viewMatrix)*vec3(0.,1.,0.))*basis);
+        wn=normalize(mix(wn,up,.97*pool));
+      }
+    }
+#else
     float damp = smoothstep(.22, .55, wet), low = clamp(-s.depth/.006, 0., 1.), film = smoothstep(.62, .92, wet + .30*(low - .5)*wet + (spot.r - .5)*.25);
     s.colour *= mix(1., .46, s.pores*damp); s.rough = mix(s.rough, mix(s.rough*.67, .21, film), damp); s.metal *= 1. - .3*film; s.slope *= 1. - .72*film;
+#endif
 #ifdef CAMP_SOIL
     // Broken mud on steep banks has a broader highlight than the still water.
     s.rough=max(s.rough,.26+.11*smoothstep(.08,.58,length(s.slope)+length(wn.xz)));
@@ -217,15 +345,34 @@ ${
     vec3 reliefNormal=vec3(s.slope.x,0.,s.slope.y);
 #ifdef GROWTH
     // Match the wall coordinates used for growth and grit in weather.
-    vec3 facet=abs(normalize(cross(dFdx(gWp),dFdy(gWp))));
+    vec3 facet=gFace(dFdx(gWp),dFdy(gWp));
     reliefNormal=mix(reliefNormal,(facet.x>facet.z ? vec3(0.,s.slope.y,s.slope.x) : reliefNormal.xzy),1.-smoothstep(.39,.89,min(wn.y,facet.y)));
-    reliefNormal-=wn*dot(wn,reliefNormal);
 #endif
-    diffuseColor.rgb = s.colour; roughnessFactor = clamp(s.rough, .05, 1.); metalnessFactor = s.metal; normal = normalize((viewMatrix*vec4(normalize(wn + reliefNormal), 0.)).xyz); } }`
+    reliefNormal-=wn*dot(wn,reliefNormal);
+    diffuseColor.rgb = s.colour; roughnessFactor = clamp(s.rough, .05, 1.); metalnessFactor = s.metal; normal = normalize(basis*(wn + reliefNormal));
+  }
+  }`
 }
 
-/** Floating point map over a rectangle, filled from four functions. */
-export function fieldMap(size, centre, read, step = 0.1, limit = 1024) {
+/** Read a packed field in RGBA order. The returned array is independent of the upload. */
+export function readField(texture, out) {
+  texture = fieldUpload(texture)
+  const data = texture?.image?.data, type = texture?.type
+  if (!texture?.isDataTexture || !data || ![UnsignedByteType, HalfFloatType, FloatType].includes(type))
+    throw new TypeError('Expected a byte, half or float ground texture')
+  out ??= new Float32Array(data.length)
+  if (!(out instanceof Float32Array) || out.length !== data.length)
+    throw new RangeError('Expected one float per field component')
+  if (type === FloatType) out.set(data)
+  else {
+    const decode = type === HalfFloatType ? DataUtils.fromHalfFloat : n => n / 255
+    for (let i = 0; i < data.length; i++) out[i] = decode(data[i])
+  }
+  return out
+}
+
+/** Keep float32 CPU samples. Only the upload uses the field's storage format. */
+export function fieldMap(size, centre, read, step = 0.1, limit = 1024, type = UnsignedByteType) {
   const W = Math.max(1, Math.min(limit, Math.ceil(size[0] / step))),
     H = Math.max(1, Math.min(limit, Math.ceil(size[1] / step))),
     data = new Float32Array(W * H * 4),
@@ -234,10 +381,7 @@ export function fieldMap(size, centre, read, step = 0.1, limit = 1024) {
   for (let j = 0; j < H; j++)
     for (let i = 0; i < W; i++)
       data.set(read(x0 + ((i + 0.5) * size[0]) / W, z0 + ((j + 0.5) * size[1]) / H), (j * W + i) * 4)
-  const t = new DataTexture(data, W, H, RGBAFormat, FloatType)
-  t.minFilter = t.magFilter = LinearFilter
-  t.wrapS = t.wrapT = ClampToEdgeWrapping
-  t.needsUpdate = true
+  const t = new FieldTexture(data, W, H, type)
   const cell = (x, z) =>
     (Math.min(H - 1, Math.max(0, Math.floor(((z - z0) / size[1]) * H))) * W +
       Math.min(W - 1, Math.max(0, Math.floor(((x - x0) / size[0]) * W)))) *
@@ -245,8 +389,10 @@ export function fieldMap(size, centre, read, step = 0.1, limit = 1024) {
   /** Rewrites one channel, for contacts of models that load later. */
   const fill = (channel, one) => {
     for (let j = 0; j < H; j++)
-      for (let i = 0; i < W; i++)
-        data[(j * W + i) * 4 + channel] = one(x0 + ((i + 0.5) * size[0]) / W, z0 + ((j + 0.5) * size[1]) / H)
+      for (let i = 0; i < W; i++) {
+        const k = (j * W + i) * 4 + channel
+        data[k] = one(x0 + ((i + 0.5) * size[0]) / W, z0 + ((j + 0.5) * size[1]) / H)
+      }
     t.needsUpdate = true
   }
   // Match linear filtering at texel centres, including the clamped outer rim.
@@ -267,16 +413,22 @@ export function fieldMap(size, centre, read, step = 0.1, limit = 1024) {
   return { texture: t, fill, sample, get: (x, z, c) => data[cell(x, z) + c] }
 }
 
+export function checkCover({ colour, near, far }) {
+  if (typeof colour !== 'function' || !(near >= 0 && far > near))
+    throw new TypeError('A cover needs colour(x, z, out), near and far')
+}
+
 /** Colour of a planting for the ground below it. See "Planting" in docs/API.md. Returns the texture or null. */
-export function coverMap(cover, size, centre, uniforms) {
+export function coverMap(cover, size, centre, uniforms, owner) {
   if (!cover) {
+    owner?.replace(uniforms.gCover.value, null)
     uniforms.gCover.value = null
     return null
   }
+  checkCover(cover)
   const { colour, near, far } = cover,
     out = [0, 0, 0, 0]
-  if (typeof colour !== 'function' || !(near >= 0 && far > near))
-    throw new TypeError('A cover needs colour(x, z, out), near and far')
+
   const { texture } = fieldMap(
     size,
     centre,
@@ -285,28 +437,37 @@ export function coverMap(cover, size, centre, uniforms) {
       colour(x, z, out)
       return out
     },
-    0.06,
+    0.06, 1024, HalfFloatType,
   )
+  owner?.replace(uniforms.gCover.value, texture)
   uniforms.gCover.value = texture
   uniforms.gCoverRange.value.set(near, far)
   return texture
 }
 
+// Internal patches use group coordinates. Public state only requests the vertex attribute.
+export const localSurface = Symbol('local surface')
+
 /**
  * Lays surfaces on any mesh by its world position on XZ. Use it for floors that already exist.
  * With size and centre the masks and local fields cover that rectangle, outside it the rim continues.
  */
-export function createSurfaceMaterial({
+export function createSurfaceMaterial(options = {}) {
+  return buildWithMaterial(options, buildSurfaceMaterial)
+}
+
+function buildSurfaceMaterial({
   layers,
   weather,
   caps,
+  preparedSite,
   height = () => 0,
   size,
   centre = [0, 0],
   textures,
-  looseness = 0.45,
+  looseness,
   damp = 0,
-  wear = 0.5,
+  wear,
   dust = 0,
   patches = 0,
   drops = 0,
@@ -317,13 +478,26 @@ export function createSurfaceMaterial({
   tint = 0xffffff,
   sun = new Vector3(0.5, 0.6, 0.4),
   quality = 'high',
+  living = true,
   upOnly = true,
   imprints = false, soles=false,wheelBeds=false,moulded=false,
-  state = false,
-  material = new MeshStandardMaterial({ roughness: 1 }),
-} = {}) {
+  state = false, [localSurface]: local = false,
+  material: host, [copyHost]: privateHost = false,
+}, acquire) {
+  if (host) checkHost(host)
+  checkArea(size, centre)
+  checkWeather(weather)
+  checkSun(sun)
+  finite(patches, 'patches')
+  finite(drops, 'drops')
+  finite(wetness, 'wetness')
+  if (typeof dust !== 'function') finite(dust, 'dust')
+  if (wear != null && typeof wear !== 'function') finite(wear, 'wear')
   const list = readLayers(layers)
-  if (!(quality in LEVELS)) throw new RangeError(`Unknown quality "${quality}"`)
+  const site = preparedSite ?? siteFields(list, size, wear, looseness, weather)
+  wear ??= site?.wear ?? 0.5
+  looseness ??= site?.looseness ?? 0.45
+  qualitySettings(quality)
   if (list.some((l) => l.surface.maps) && !textures)
     throw new TypeError('Gravel, cart track and lawn need the result of loadTextures()')
   const varies =
@@ -331,31 +505,46 @@ export function createSurfaceMaterial({
   if ((varies || weather || list.some((l) => l.surface.paint)) && !size)
     throw new TypeError('Masks and local fields need size and centre')
   if (tracks && !size) throw new TypeError('Tracks need size and centre')
+  if (cover && !size) throw new TypeError('A cover needs size and centre')
+  if (cover) checkCover(cover)
+  const readTrack = tracks && trackField(tracks)
   const dusty = typeof dust === 'function' || dust > 0,
     isDusty = fn(dust),
     area = size ?? [1, 1],
     isLoose = fn(looseness),
     isDamp = fn(damp),
     isWorn = typeof wear === 'function' ? wear : () => 0.5
-  const near = contactField(contacts),
-    info = fieldMap(
+  const near = contactField(contacts)
+  // A second live patch needs its own hooks and uniforms. Return the first
+  // host to the caller with its previous hooks when this patch is released.
+  const borrowed = host && !privateHost && !ownerOf(host)
+  const material = borrowed ? host : host ? new MeshStandardMaterial().copy(host) : new MeshStandardMaterial({ roughness: 1 })
+  const owner = acquire(material, borrowed)
+  function field(...args) {
+    const map = fieldMap(...args)
+    owner.keep(map.texture)
+    return map
+  }
+  const info = field(
       area,
       centre,
-      (x, z) => [clamp(isLoose(x, z)), clamp(isDamp(x, z)), near(x, z), clamp(isWorn(x, z))],
+      (x, z) => [clamp(finite(isLoose(x, z), 'looseness')), clamp(finite(isDamp(x, z), 'damp')),
+        near(x, z), clamp(finite(isWorn(x, z), 'wear field'))],
       // Resolve narrow tyre ribs on wet sediment without increasing every contact atlas.
-      size ? (weather?.mud > 0.56 && typeof wear === 'function' ? 0.014 : list[0].surface.fieldStep ?? 0.1) : 1e9,
+      size ? (weather?.mud > 0.56 && typeof wear === 'function' ? 0.014 : list[0].surface.fieldStep ?? (site ? .035 : .1)) : 1e9,
     )
   const mask =
       list.length > 1 || dusty
-        ? fieldMap(
+        ? field(
             area,
             centre,
-            (x, z) => [...[1, 2, 3].map((i) => (list[i] ? clamp(list[i].mask(x, z)) : 0)), clamp(isDusty(x, z))],
+            (x, z) => [...[1, 2, 3].map((i) => (list[i] ? clamp(list[i].mask(x, z)) : 0)), clamp(finite(isDusty(x, z), 'dust'))],
             size ? (list.some((l) => l.mask?.distance) ? 0.025 : 0.1) : 1e9,
           )
         : null,
-    noise = noiseTexture(list[0].surface.name === 'campSoil' ? 128 : 256),
-    track = tracks ? fieldMap(area, centre, trackField(tracks)) : null
+    track = readTrack ? field(area, centre, readTrack, 0.1, 1024, FloatType) : null
+  const noise = noiseTexture(list[0].surface.name === 'campSoil' ? 128 : 256)
+  owner.keep(noise)
   const uniforms = {
     gTrack: { value: track?.texture ?? null },
     gGravel: { value: textures?.gravel ?? null },
@@ -367,45 +556,53 @@ export function createSurfaceMaterial({
     gBox: { value: new Vector4(centre[0] - area[0] / 2, centre[1] - area[1] / 2, area[0], area[1]) },
     gSun: { value: sun.clone().normalize() },
     gTint: { value: new Color(tint) },
-    gWet: { value: clamp(wetness) },
-    gWearAll: { value: typeof wear === 'number' ? clamp(wear) : 0.5 },
+    gWet: new Scalar(clamp(wetness)),
+    gReceding: new Scalar(0),
+    gWearAll: new Scalar(typeof wear === 'number' ? clamp(wear) : 0.5),
     gStones: { value: 0 },
     gSpill: { value: 0 },
     gPatch: { value: clamp(patches) },
-    gDrops: { value: clamp(drops) },
+    gDrops: new Scalar(clamp(drops)),
     gCover: { value: null },
     gCoverRange: { value: new Vector2(0, 1) },
-    gTime: { value: 0 },
+    gTime: new Scalar(0),
   }
-  const grain = mineralMap(false, list[0].surface.name === 'campSoil')
+  // Snow uses the same sampler slot for its own pore directions. A stack
+  // still needs the ordinary mineral map for the other layers.
+  const single = list.length === 1 ? list[0].surface.name : null
+  const grain = single === 'snow' ? grainTexture() : mineralMap(false, list[0].surface.name === 'campSoil')
   uniforms.gMineral = { value: grain }
-  const bakes = [grain]
+  owner.keep(grain)
   if (list.some(({surface}) => surface.name === 'aggregate' || surface.needs?.includes('aggregate'))) {
     const value = mineralMap(true)
     uniforms.gWashed = { value }
-    bakes.push(value)
+    owner.keep(value)
   }
   list.forEach((l, i) => {
+    uniforms['gFrame' + i] = { value: new Vector3(l.cos, l.sin, l.scale) }
+    uniforms['gLayerTint' + i] = { value: new Vector3(...(l.tint ?? [1, 1, 1])) }
     if (!l.surface.paint) return
-    const value = bakeLayer(l, area, centre)
+    const value = bakeLayer(l, area, centre, caps?.grove ? caps : null)
     uniforms['gBake' + i] = { value }
-    bakes.push(value)
+    owner.keep(value)
   })
-  let capsMap
-  if (caps) {
+  if (caps && !caps.grove) {
     const [x, z, w, h] = caps.box
-    capsMap = fieldMap([w, h], [x + w / 2, z + h / 2], caps, 0.0015, 1280)
-    uniforms.gCaps = { value: capsMap.texture }
+    const capPoint = []
+    uniforms.gCaps = { value: field([w, h], [x + w / 2, z + h / 2], (u, v) => caps(u, v, capPoint),
+      .0015, 1280, HalfFloatType).texture }
     uniforms.gCapBox = { value: new Vector4(...caps.box) }
   }
   // Sample the drainage catchment once. Adjacent climate samples reuse the
   // same elevations for slope and basin tests instead of re-evaluating the terrain.
   const catchment =
-    weather && area[0] * area[1] > 36 && fieldMap(area, centre, (x, z) => [height(x, z), 0, 0, 0], 0.052)
+    weather && area[0] * area[1] > 36 && fieldMap(area, centre, (x, z) => [height(x, z), 0, 0, 0], 0.052, 1024, FloatType)
   const elevation = catchment ? (x, z) => catchment.sample(x, z, 0) : height
-  const climate =
-    weather && fieldMap(area, centre, weatherField(weather, info, wear, elevation, area, centre), 0.035, 256)
-  if (catchment) catchment.texture.dispose()
+  let climate
+  try {
+    climate = weather && field(area, centre, weatherField(weather, info, wear, elevation, area, centre), 0.035, 256)
+  } finally { if (catchment) catchment.texture.dispose() }
+  const depthBias = caps?.grove ? humusBias : 0
   function substrateDepth(x, z) {
     let remaining = 1,
       depth = 0
@@ -417,8 +614,9 @@ export function createSurfaceMaterial({
         if (atlas && !l.surface.coverage) {
           const u = Math.min(atlas.width - 1, Math.floor(((x - centre[0]) / area[0] + 0.5) * atlas.width))
           const v = Math.min(atlas.height - 1, Math.floor(((z - centre[1]) / area[1] + 0.5) * atlas.height))
-          depth -= (weight * atlas.data[4 * (v * atlas.width + u) + 3] * l.surface.relief * l.scale) / 255
-        } else depth += weight * l.surface.depth(...toLayer(l, x, z)) * l.scale
+          const sample = atlas.data[4 * (v * atlas.width + u) + 3] - depthBias
+          depth -= (weight * sample * l.surface.relief * l.scale) / 255
+        } else depth += weight * atLayer(l, x, z, l.surface.depth) * l.scale
       }
       remaining -= weight
     }
@@ -426,7 +624,9 @@ export function createSurfaceMaterial({
   }
   // Exclude turf before generating both the cushion height and its shoots.
   const hasTurf = list.some((l) => l.surface.step.kind === 'grass')
+  const rootPoint = []
   function substrate(x, z) {
+    if (caps?.grove) return 1 - .96 * caps(x, z, rootPoint)[0]
     let left = 1,
       share = 0
     for (let i = list.length - 1; i >= 0 && left > 0; i--) {
@@ -437,37 +637,40 @@ export function createSurfaceMaterial({
     }
     return Math.max(0, 1 - 2 * share)
   }
+  const woodland = single === 'forestFloor' && !!site && weather?.growth === 'carpet'
   const deposit =
     weather &&
-    fieldMap(
+    field(
       area,
       centre,
       accumulation(
         weather,
         climate,
         substrateDepth,
-        hasTurf ? substrate : null,
+        hasTurf || caps?.grove ? substrate : null,
         list.length === 1 && list[0].surface.name === 'volcanic',
         list.length === 1 && list[0].surface.name === 'pebbles',
         list.length === 1 && list[0].surface.name === 'wildCobbles' && weather.mud > 0.56,
         list.length === 1 && list[0].surface.name === 'aggregate',
         list.length === 1 && list[0].surface.name === 'forestFloor',
         list.length === 1 && list[0].surface.name === 'schist',
+        woodland,
       ),
       0.008,
       640,
+      HalfFloatType,
     )
   if (weather?.litter) {
     const mix = weather.litterMix
-    const value = needleMap(mix && mix[3] > mix[0])
+    const value = needleMap(mix && mix[3] > mix[0], caps?.grove && weather.growth)
     uniforms.gNeedles = { value }
-    bakes.push(value)
+    owner.keep(value)
   }
   const thatch = imprints?.meadow && list.some(l => l.surface.winterGrass)
   if (thatch) {
     const value = needleMap()
     uniforms.gThatch = { value }
-    bakes.push(value)
+    owner.keep(value)
   }
   if (weather) {
     uniforms.gDeposit = { value: deposit.texture }
@@ -479,17 +682,22 @@ export function createSurfaceMaterial({
     uniforms.gWash = controls('soil', 'sand', 'mud')
   }
   let level = quality,
-    covered = null
-  const single = list.length === 1 ? list[0].surface.name : null
+    covered = coverMap(cover, area, centre, uniforms, owner)
   const defines = [
+    single === 'snow' && 'SNOW_BED',
+    !single && list.some(l => l.surface.name === 'snow') && 'MIXED_SNOW',
     moulded && 'MOULDED_TREAD',
     thatch && 'THATCH',
     list[0].surface.name === 'leafMud' && 'LEAF_MUD',
     ...growthDefines(weather?.growth, single),
     imprints && 'IMPRINTS', list[0].surface.name==='campSoil' && 'CAMP_SOIL', imprints?.meadow && 'IMPRINT_MEADOW', soles && 'SOLES',wheelBeds && 'WHEEL_BEDS',
     single === 'pebbles' && 'RIVERBED',
+    list.some(l => l.surface.family === 'wood') && 'WOOD_GRAIN',
+    list.some(l => l.surface.step.kind === 'sand') && 'SAND_GRAIN',
     single === 'wildCobbles' && weather?.mud > 0.56 && 'PACKED_GRIT',
     single === 'forestFloor' && 'FOREST_BED',
+    woodland && 'WOODLAND',
+    caps?.grove && 'FOREST_ROOTS',
     single === 'gravel' && caps && 'ROOT_GRAVEL',
     single === 'volcanic' && weather && 'HEATH',
     list.some((l) => l.surface.name === 'forestTrack') && 'TRACKBED',
@@ -498,12 +706,21 @@ export function createSurfaceMaterial({
     .filter(Boolean)
     .map((name) => '\n#define ' + name + '\n')
     .join('')
-  const body = (thatch ? 'uniform sampler2D gThatch;\n' : '') + chunk(list),
-    code = main(list, state, upOnly, dusty, !!track, weather, caps)
+  const body = (local ? 'uniform mat4 modelViewMatrix;\n' : '') +
+      (thatch ? 'uniform sampler2D gThatch;\n' : '') + chunk(list),
+    code = main(list, local, upOnly, dusty, !!track, weather, caps?.grove ? null : caps)
+  const cavities = living !== false && living.cavities !== false && body.includes('jointLight(')
+  const soaking = living !== false && living.wetness !== false
+  const reveal = usesReveal(list, living)
+  const highWater = new Scalar(uniforms.gWet.value)
+  const features = (q) => q === 'low' ? '' :
+    (soaking ? '#define LIVING_WET\nuniform float gReceding; float gLevel=0., gPool=0.;\n' : '') +
+    (reveal ? '#define LIVING_REVEAL\n' : '') +
+    (cavities ? '#define LIVING_CAVITIES\n' : '')
   material.customProgramCacheKey = () =>
-    `grounds-surfaces-${defines}-${level}-${state}-${!!covered}-${!!weather?.litter}-${code}`
+    `grounds-surfaces-${defines}-${features(level)}-${level}-${state}-${!!covered}-${!!weather?.litter}-${body}-${code}`
   material.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms)
+    Object.assign(s.uniforms, shaderFields(uniforms))
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
@@ -515,26 +732,31 @@ export function createSurfaceMaterial({
       )
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\n{ vec4 q = vec4(transformed, 1.);\n#ifdef USE_BATCHING\n q = batchingMatrix*q;\n#endif\n#ifdef USE_INSTANCING\n q = instanceMatrix*q;\n#endif\n gWp = (modelMatrix*q).xyz; }',
+        local ? '#include <project_vertex>\ngWp = transformed;' :
+          '#include <project_vertex>\n{ vec4 q = vec4(transformed, 1.);\n#ifdef USE_BATCHING\n q = batchingMatrix*q;\n#endif\n#ifdef USE_INSTANCING\n q = instanceMatrix*q;\n#endif\n gWp = (modelMatrix*q).xyz; }',
       )
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\n#define LEVEL ${LEVELS[level]}\n#define RELIEF ${RELIEF[level]}\n${covered ? '#define COVER\n' : ''}${track ? '#define TRACKS\n' : ''}${defines} ${INPUT_GLSL} ${mineralGLSL} uniform sampler2D gWheelBed,gImprint,gSolePages,gSoles; uniform sampler2D gMask, gCaps; uniform vec4 gCapBox; uniform float gWearAll, gDrops;\n${TRACK_GLSL}${weather?.litter ? '\n#define NEEDLES\n' : ''}${weather ? weatherGLSL : ''}${body}`,
+        `#include <common>\n#define LEVEL ${LEVELS[level]}\n#define RELIEF ${RELIEF[level]}\n${features(level)}${covered ? '#define COVER\n' : ''}${track ? '#define TRACKS\n' : ''}${defines} ${INPUT_GLSL} ${mineralGLSL} uniform sampler2D gWheelBed,gImprint,gSolePages,gSoles; uniform sampler2D gMask, gCaps; uniform vec4 gCapBox; uniform float gWearAll, gDrops;\n${TRACK_GLSL}${weather?.litter ? '\n#define NEEDLES\n' : ''}${weather ? weatherGLSL : ''}${body}`,
       )
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + code)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + code + '\n/* ground-finish */')
       .replace(
         '#include <aomap_fragment>',
-        '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= gAo; reflectedLight.indirectSpecular *= gAo; reflectedLight.directDiffuse *= gLit; reflectedLight.directSpecular *= gLit;',
+        `#include <aomap_fragment>
+#ifdef SUN_SNOW
+        float rimeGate=smoothstep(.003,.064,dot(reflectedLight.directDiffuse,vec3(.33333)));
+        reflectedLight.directSpecular+=clamp(directionalLights[0].color,0.,1.)*vec3(1.,.94,.82)*gRimeFlash*rimeGate;
+#endif
+        reflectedLight.indirectDiffuse *= gAo; reflectedLight.indirectSpecular *= gAo; reflectedLight.directDiffuse *= gLit; reflectedLight.directSpecular *= gLit;`,
       )
   }
+  if (borrowed) material.needsUpdate = true
   const setCover = (value) => {
     if (value && !size) throw new TypeError('A cover needs size and centre')
-    covered?.dispose()
-    covered = coverMap(value, area, centre, uniforms)
-    material.needsUpdate = true
+    covered = coverMap(value, area, centre, uniforms, owner)
+    owner.invalidate()
   }
-  if (cover) setCover(cover)
   return {
     material,
     uniforms,
@@ -554,32 +776,26 @@ export function createSurfaceMaterial({
       return level
     },
     setQuality(name) {
-      if (!(name in LEVELS)) throw new RangeError(`Unknown quality "${name}"`)
+      qualitySettings(name)
       if (name !== level) {
         level = name
-        material.needsUpdate = true
+        owner.invalidate()
       }
     },
     setWetness(v) {
-      uniforms.gWet.value = clamp(v)
+      const next = clamp(finite(v, 'wetness'))
+      // The last rising edge starts a new drying cycle. A repeated
+      // sample leaves the current rim intact.
+      if (next === 0 || next > uniforms.gWet.value) highWater.value = next
+      uniforms.gReceding.value = Math.min(1, (highWater.value - next) * 7)
+      uniforms.gWet.value = next
     },
     setWear(v) {
-      uniforms.gWearAll.value = clamp(v)
+      uniforms.gWearAll.value = clamp(finite(v, 'wear'))
     },
     setSun(d) {
-      uniforms.gSun.value.copy(d).normalize()
+      uniforms.gSun.value.copy(checkSun(d)).normalize()
     },
-    dispose() {
-      for (const t of bakes) t.dispose()
-      capsMap?.texture.dispose()
-      deposit?.texture.dispose()
-      climate?.texture.dispose()
-      material.dispose()
-      info.texture.dispose()
-      mask?.texture.dispose()
-      track?.texture.dispose()
-      covered?.dispose()
-      noise.dispose()
-    },
+    dispose: () => owner.release(),
   }
 }

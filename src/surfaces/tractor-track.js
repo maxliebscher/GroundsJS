@@ -18,7 +18,7 @@ const traffic = {
     { points: lane, tread: 'car', gauge: 1.48, passes: [.34], wander: .085, slip: .008 },
   ],
 }
-const wheels = createGrounds(traffic)
+let wheels
 const wheel = {}
 function clay(x, z) {
   const w = wheels.sample(x, z, wheel)
@@ -55,7 +55,7 @@ function paint(x, z) {
 }
 
 const surface = baked('tractorTrack', 'Tractor tracks in wet clay', .008, paint, {
-  material: 'mud', hard: false, pitch: .004,
+  dataMap: true, material: 'mud', hard: false, pitch: .004,
   swell(x, z) {
     const rise = noise(9 * x + 3 * z, 9 * z - 3 * x, 605) - .5
     const broken = noise(x * 31, z * 29, 606) - .5
@@ -84,16 +84,20 @@ const surface = baked('tractorTrack', 'Tractor tracks in wet clay', .008, paint,
 })
 surface.fieldStep = .012
 
-export const tractorTrack = {
-  grounds: wheels,
-  layers: [{ surface }],
-  size: [4, 6],
-  cell: .016,
-  imprints: { puddles: { fill: .16, minDepth: .006, shoreline: .012 } },
-  damp: (x, z) => {
-    const w = wheels.sample(x, z, wheel)
-    return .08 + .21 * w.rut + .39 * w.lug
-  },
+// Both recipes sample the same tyre paths. Build them on first use.
+export function tractorTrack() {
+  wheels ??= createGrounds(traffic)
+  return {
+    grounds: wheels,
+    layers: [{ surface }],
+    size: [4, 6],
+    cell: .016,
+    imprints: { puddles: { fill: .16, minDepth: .006, shoreline: .012 } },
+    damp: (x, z) => {
+      const w = wheels.sample(x, z, wheel)
+      return .08 + .21 * w.rut + .39 * w.lug
+    },
+  }
 }
 
 // Scour lowers the bed under the existing traffic. None of the outlines
@@ -111,8 +115,8 @@ const hollows = [
   { points: [[-.83,-.25],[-.65,-.31],[-.71,.14]], lift: .027, soft: .10, ragged: .05 },
   { points: [[.19,.54],[.41,.46],[.46,.63],[.28,.75]], lift: .035, soft: .12, ragged: .08 },
 ]
-export const rutPools = {
-  ...tractorTrack,
+export const rutPools = () => ({
+  ...tractorTrack(),
   grounds: createGrounds({ ...traffic, areas: hollows }),
   imprints: { puddles: { fill: .51, rutBias: .22, shoreline: .046, minDepth: .022, turbidity: .82 } },
-}
+})

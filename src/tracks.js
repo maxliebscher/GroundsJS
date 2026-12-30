@@ -89,9 +89,9 @@ export const TRACK_GLSL = /* glsl */`
 #ifdef TRACKS
 uniform sampler2D gTrack; vec4 gTr = vec4(0.); vec2 gTrDx = vec2(0.), gTrDy = vec2(0.), gTrTo = vec2(0.);
 vec3 gStreak(vec2 k){ return textureGrad(gNoise, gTr.xy*k + .37*k.x, gTrDx*k, gTrDy*k).rgb; }
-void trackStart(vec2 p, vec2 wx, vec2 wy){ vec2 q = (p - gBox.xy)/gBox.zw, e = .2/gBox.zw; gTr = texture2D(gTrack, q); if (gTr.z < .004) return;
+void trackStart(vec2 p, vec2 wx, vec2 wy){ vec2 q = (p - gBox.xy)/gBox.zw, e = .2/gBox.zw; gTr = linearField(gTrack, q); if (gTr.z < .004) return;
   // Derivatives come from the field itself, so they also hold beside its rim
-  vec2 a = (texture2D(gTrack, q + vec2(e.x, 0.)).xy - texture2D(gTrack, q - vec2(e.x, 0.)).xy)/.4, b = (texture2D(gTrack, q + vec2(0., e.y)).xy - texture2D(gTrack, q - vec2(0., e.y)).xy)/.4;
+  vec2 a = (linearField(gTrack, q + vec2(e.x, 0.)).xy - linearField(gTrack, q - vec2(e.x, 0.)).xy)/.4, b = (linearField(gTrack, q + vec2(0., e.y)).xy - linearField(gTrack, q - vec2(0., e.y)).xy)/.4;
   gTrDx = a*wx.x + b*wx.y; gTrDy = a*wy.x + b*wy.y; gTrTo = vec2(a.x, b.x)/max(length(vec2(a.x, b.x)), .2); }
 void tracks(inout Surface s){ if (gTr.z < .004) return; float mid = 1. - smoothstep(.01, .06, gFp), near = 1. - smoothstep(.002, .012, gFp);
   // Streaks wander, break off and are ground up again by hooves and feet

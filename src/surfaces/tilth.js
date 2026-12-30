@@ -5,15 +5,22 @@ import { hash4 } from '../hash.js'
 import { floor, max, min, reliefGLSL, swellNoise } from './base.js'
 
 const COARSE = 0.12, FINE = 0.047, CRUMB = 0.019, { sin } = Math, shape = { relief: 0.036, feature: 0.04, mean: 0.02 }
+const crumbHash = [0, 0, 0, 0]
 /** Broken lumps of one size that lean against each other: the highest of the four nearest heaps. */
-function lumps(x, z, cell, salt) {
+export function lumps(x, z, cell, salt) {
   const i = floor(x / cell - 0.5), j = floor(z / cell - 0.5); let top = 0
   for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
-    const h = hash4(i + a, j + b, salt), u = x / cell - (i + a + 0.2 + 0.6 * h[0]), v = z / cell - (j + b + 0.2 + 0.6 * h[1]), g = (h[0] - 0.5) * 1.3
+    const h = hash4(i + a, j + b, salt, crumbHash), u = x / cell - (i + a + 0.2 + 0.6 * h[0]), v = z / cell - (j + b + 0.2 + 0.6 * h[1]), g = (h[0] - 0.5) * 1.3
     top = max(top, cell * (0.1 + 0.26 * h[2] - (0.62 + 0.5 * h[3]) * (u * u + v * v + g * u * v)))
   }
   return top
 }
+export const heapGLSL = /* glsl */`
+float tilthLumps(vec2 p, float cell, uint salt){ vec2 q = p/cell; ivec2 c = ivec2(floor(q - .5)); float top = 0.;
+  for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) { ivec2 k = c + ivec2(a, b); vec4 h = hash4(k, salt); vec2 d = q - (vec2(k) + .2 + .6*h.xy); top = max(top, cell*(.1 + .26*h.z - (.62 + .5*h.w)*(dot(d, d) + (h.x - .5)*1.3*d.x*d.y))); }
+  return top; }
+`
+
 /** Dug garden or field soil: clods of two sizes in fine crumbs, dry on top and dark below. */
 export const tilth = {
   name: 'tilth', title: 'Dug soil', family: 'loose', step: { kind: 'soil', material: 'earth', hard: false }, relief: shape.relief,
@@ -25,10 +32,8 @@ export const tilth = {
     return min(0, -shape.relief + 0.8 * lumps(u, v, COARSE, 121) + 0.7 * lumps(u, v, FINE, 122) + 0.6 * lumps(v, u, CRUMB, 123))
   },
   swell: (x, z) => 0.05 * (swellNoise(x * 1.7, z * 1.7, 129) - 0.5) + 0.022 * (swellNoise(x * 5.1, z * 5.1, 124) - 0.5),
+  chunks: [heapGLSL],
   glsl: /* glsl */`
-float tilthLumps(vec2 p, float cell, uint salt){ vec2 q = p/cell; ivec2 c = ivec2(floor(q - .5)); float top = 0.;
-  for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) { ivec2 k = c + ivec2(a, b); vec4 h = hash4(k, salt); vec2 d = q - (vec2(k) + .2 + .6*h.xy); top = max(top, cell*(.1 + .26*h.z - (.62 + .5*h.w)*(dot(d, d) + (h.x - .5)*1.3*d.x*d.y))); }
-  return top; }
 float tilthDepth(vec2 p){ vec2 q = p + .008*sin(p.yx*vec2(47., 53.) + 3.*sin(p*vec2(19., 23.))) + .0016*sin(p.yx*vec2(173., 191.)); return min(0., -.036 + .8*tilthLumps(q, .12, 121u) + .7*tilthLumps(q, .047, 122u) + .6*tilthLumps(q.yx, .019, 123u)); }
 ${reliefGLSL('tilth', shape)}
 void tilthSurface(vec2 p, inout Surface s){ tilthRelief(p, s); float near = 1. - smoothstep(.0015, .010, gFp), mid = 1. - smoothstep(.01, .05, gFp);
