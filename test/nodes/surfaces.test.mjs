@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to cover both the common catalogue and node-only moss defaults.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, ShaderLib, Vector3 } from 'three'
@@ -45,7 +46,7 @@ test('the node entry shares the catalogue and builds every ground and its dressi
   for (const name of gl.surfaceNames()) {
     // Include a rail head in the tram fixture and exercise the detached skins.
     const options = { layers: [name], size: name === 'tramJunction' ? [2, 2] : [0.45, 0.45], textures }
-    const a = gl.createSurfaces(options), b = nodes.createSurfaces(options)
+    const a = gl.createSurfaces(options), b = nodes.createSurfaces({ ...options, living: { moss: false } })
     try {
       a.update(camera, 1.25)
       b.update(camera, 1.25)
@@ -76,6 +77,17 @@ test('the node entry shares the catalogue and builds every ground and its dressi
         assertSurface(mesh)
       })
       assert.equal(codes.length, 0)
+      if (['forestFloor','wildCobbles','roadSlabs'].includes(name)) {
+        const living = nodes.createSurfaces(options)
+        try {
+          living.update(camera)
+          assert.ok(living.uniforms.gMossBed)
+          assert.ok(living.mesh.geometry.attributes.position.array.every(Number.isFinite))
+          assertSurface(living.mesh)
+          const shoot = living.group.getObjectByName('grounds-moss')
+          if (shoot) assertSurface(shoot)
+        } finally { living.dispose() }
+      }
     } catch (cause) {
       throw new Error('Failed to build ' + name, { cause })
     } finally { a.dispose(); b.dispose() }

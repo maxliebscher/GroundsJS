@@ -1,10 +1,16 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Updated first-frame matrix synchronization for packed forest shoots.
+// Modified to select the hand-set cobble bed for node moss.
+// Share the wear map with moss when the host supplies a custom climate.
 import { createSurfaces as surfaces } from '../surfaces.js'
 import { createGround as baseGround } from '../ground.js'
 import { prepareBlade } from '../blades.js'
-import { createSurfaceMaterial as surfaceMaterial } from '../material.js'
+import { createSurfaceMaterial as surfaceMaterial, mossLayer } from '../material.js'
+import { mossProfile, prepareMoss } from '../moss-bed.js'
+import { looseCobbles } from '../surfaces/masonry.js'
+import { getSurface } from '../surfaces/index.js'
 import { prepareFurrows, installFurrows } from '../furrows.js'
 import { copyHost } from '../ownership.js'
 import { nodeMaterial, prepareGeometry, refresh, sourceOf, validateHost } from './material.js'
@@ -39,15 +45,39 @@ function convert(object) {
     prepareGeometry(object.geometry)
     object.material = Array.isArray(object.material)
       ? object.material.map(m => nodeMaterial(m)) : nodeMaterial(object.material)
-    if (object.isInstancedMesh && object.parent?.name === 'grounds-crystals') syncMatrices(object.material)
+    if (object.isInstancedMesh && (object.parent?.name === 'grounds-crystals' || object.geometry.hasAttribute('mossRank')))
+      syncMatrices(object.material)
   }
   if (object.name === 'grounds-blades') object[prepareBlade] = convert
 }
 function convertChild({ child }) { child.traverse(convert) }
 
+// Choose the layout before evaluating either the mesh or the atlas.
+// Keep custom surfaces, blended beds and the classic catalogue intact.
+function selectCobbles(options, defaults) {
+  if (options.layers?.length !== 1) return
+  const layer = options.layers[0]
+  const entry = typeof layer === 'string' ? { surface:layer } : layer
+  const surface = entry?.surface
+  const wild = surface === 'wildCobbles' || surface === getSurface('wildCobbles')
+  if (!wild && surface !== 'cobbles' && surface !== getSurface('cobbles')) return
+  if (wild && defaults && options.weather === undefined)
+    options.weather = { moss:.87, shade:.64, moisture:.65, age:.91, wear:options.wear ?? .18, sand:.16 }
+  if (!mossProfile(wild ? 'wildCobbles' : 'cobbles',options.weather)) return
+  // The coarse climate already reads wear. Use it at the finer scale of
+  // each gap and shoot as well, unless the climate has its own wear map.
+  if (options.wear != null && options.weather.wear == null)
+    options.weather = { ...options.weather, wear:options.wear }
+  if (wild) options.layers = [{ ...entry, surface:looseCobbles() }]
+}
+
 // Never pass a public node material into a factory that installs a classic
 // shader hook. Let it describe the ground on a private standard material.
 function withHost(factory, options) {
+  if (options?.living !== false && options?.living?.moss !== false) {
+    options = { ...options, [mossLayer]: prepareMoss }
+    if (factory === surfaces || factory === surfaceMaterial) selectCobbles(options, factory === surfaces)
+  }
   const host = options?.material
   if (!host) return factory(options)
   validateHost(host)

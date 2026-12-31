@@ -166,6 +166,7 @@ The node entry remains **experimental** because hardware validation covers one G
 | Paving, stone fields and paths | Compared | Compared | Four paving kinds, eight stone patterns and ten path builders |
 | Baked impressions and reactive tracks | Compared | Compared | Snow, mud, sand and wet sand. A changed packed bed uploads once in full per draw cycle |
 | Litter, moss, lichen and algae | Compared | Compared | Nine original litter beds and ten growth modes. The forest and shingle beds have a separate [comparison](docs/NODES.md) |
+| [Living moss](#living-moss) | TSL and compute | Reduced relief and sheen | Separate [image and GPU checks](docs/NODES.md#living-moss) |
 | `createFlow` and `createFlowView` | Compared | Compared | Import both from `groundsjs/nodes`. The view requires filterable 32-bit float textures and float render targets |
 | Custom GLSL | Limited | Limited | Only the constructs used by GroundsJS are translated. Unsupported statements fail at material build time |
 
@@ -214,6 +215,30 @@ The empty WebGPU frame already costs 0.27 ms, so the grounds themselves cost abo
 | Debris, water and moving obstacles | [Flow simulation](docs/FLOW.md) |
 
 Keep the three WebP maps in `textures/` next to `src/`, or pass their directory URL to `loadTextures()`. The reactive surface generates its own grain map.
+
+## Living moss
+
+Open [Moss](examples/moss.html) to move from leaf tips at 30 cm to a ten-metre survey. Slide **Wetness** to see a dry shoulder turn green and beads form on sheltered tips. The forest mixes raised cushions, a low carpet and feathery runners. A few mature stands carry capsules.
+
+At the [tree foot](examples/moss.html?site=treeFoot&view=close), moss follows the bark furrows and gives way to needles and crumbs of earth between the roots. Wet beech leaves darken and catch a soft highlight. At 10 m, neighbouring cushions join into mats across the forest floor.
+
+Look for folded shoots and pockets of sand in the [slab joints](examples/moss.html?site=slabs&view=close). In [shaded cobble gaps](examples/moss.html?site=wildCobbles&view=close), creeping shoots connect upright tufts and feathery fronds. The [survey](examples/moss.html?site=wildCobbles&view=far) shows two worn strips through the moss.
+
+With the [WebGPU setup](#webgpu), the default forest includes the living bed.
+
+```js
+import { createSurfaces } from 'groundsjs/nodes'
+
+const floor = createSurfaces({ layers: ['forestFloor'], size: [10, 10] })
+scene.add(floor.group)
+floor.setWetness(0.78)
+floor.update(camera) // Repeat after moving the camera or the ground.
+renderer.render(scene, camera)
+```
+
+For stone joints, use `layers: ['slabs']` and `weather: { growth: 'joints', moss: 1, shade: .85, moisture: .75 }`. For a tree, see [placement and controls](docs/API.md#living-moss). The same TSL material runs on the WebGL 2 fallback with less relief and sheen. The classic entry keeps the original moss.
+
+Run `node tools/compare-nodes.mjs --moss` on a hardware-accelerated machine. Open the printed `index.html` for full frames, movement strips, instance and triangle counts, and paired timings.
 
 ## Moss, lichen and algae
 

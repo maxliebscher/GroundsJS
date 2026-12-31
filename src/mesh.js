@@ -1,7 +1,8 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { BufferAttribute, BufferGeometry } from 'three'
+import { step } from './prepared.js'
 
 export const LAWN_HEIGHT = 0.045
 /** Splits a polygon along the zero line of a vertex value. Returns [negative, positive, cut]. */
@@ -22,6 +23,15 @@ function split(poly, k) {
 
 /** Grid clipped at the outlines of holes, lawns and beds. Kinds: 0 gravel, 1 lawn, 2 earth edge, 3 soil. On edges the third state value is 1 under the turf and 0 at the foot. */
 export function buildMesh({ size: [w, d], centre: [cx, cz], cell, grounds, lawn, bed, hole, bedHeight, holeDepth }) {
+  const parts = step(['mesh', w, d, cx, cz, cell, !!lawn, !!bed, !!hole, bedHeight, holeDepth].join(), () =>
+    clipGrid({ size: [w, d], centre: [cx, cz], cell, grounds, lawn, bed, hole, bedHeight, holeDepth }))
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(parts.position, 3)); g.setAttribute('normal', new BufferAttribute(parts.normal, 3)); g.setAttribute('groundState', new BufferAttribute(parts.state, 4))
+  g.setIndex(new BufferAttribute(parts.index, 1)); g.computeBoundingBox(); g.computeBoundingSphere()
+  return g
+}
+
+function clipGrid({ size: [w, d], centre: [cx, cz], cell, grounds, lawn, bed, hole, bedHeight, holeDepth }) {
   const nx = Math.ceil(w / cell), nz = Math.ceil(d / cell), pos = [], nor = [], aux = [], index = [], s = {}
   const far = () => 9, L = lawn ?? far, B = bed ?? far, H = hole ?? far
   const rise = v => { const k = Math.max(0, Math.min(1, -v[3] / 0.35)); return bedHeight * k * (2 - k) }
@@ -84,8 +94,6 @@ export function buildMesh({ size: [w, d], centre: [cx, cz], cell, grounds, lawn,
     row = next
     for (const key of shared.keys()) if (key < (j + 1) * (nx + 1) * 4) shared.delete(key); else break
   }
-  const g = new BufferGeometry()
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new Float32BufferAttribute(nor, 3)); g.setAttribute('groundState', new Float32BufferAttribute(aux, 4))
-  g.setIndex(index); g.computeBoundingBox(); g.computeBoundingSphere()
-  return g
+  return { position: new Float32Array(pos), normal: new Float32Array(nor), state: new Float32Array(aux),
+    index: new (pos.length / 3 > 65535 ? Uint32Array : Uint16Array)(index) }
 }

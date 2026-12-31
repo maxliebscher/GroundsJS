@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 // Modified for detailed leaf margins and adjustable sampling along bent stalks.
+// Replaced the continuous cone skin with individual overlapping scales.
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { broadleaf, cutEdge, species } from './leaves.js'
 import { shingle } from './shingle.js'
@@ -481,6 +482,40 @@ export function form(kind, far, variant, sheet = false, shaftSteps = 2) {
       return [t*.84-.34,.093+.012*Math.cos(a)+.11*t*t,
         wing*Math.sin(a)+t*.13,1.44+.26*Math.sin(3*t+a)]
     })
+  } else if (kind==='fallenCone') {
+    // Two tapered rings form the woody axis. Each scale starts inside it.
+    function point(t,a,r,tone) {
+      pos.push(t-.5,.31+r*Math.cos(a),r*Math.sin(a))
+      rgb.push(tone,tone,tone)
+      return pos.length/3-1
+    }
+    const start = point(0,0,0,.53), end = point(1,0,0,.68)
+    for (let j=0; j<4; j++) {
+      const a = variant+j*Math.PI/2
+      point(.195,a,.195,.44)
+      point(.641,a+.24,.161,.51)
+    }
+    for (let j=0; j<4; j++) {
+      const a=2+j*2, b=2+(j+1)%4*2
+      indices.push(start,b,a, a,b,b+1, a,b+1,a+1, a+1,b+1,end)
+    }
+    // Each turn of the spiral overlaps the next. Give every scale two
+    // shoulders, a projecting lip and its own underside. Separate vertices
+    // keep the crease dark and the rim sharp after computing normals.
+    // 16 core triangles + 26 closed scales × 4 keep the litter budget.
+    for (let j=0; j<26; j++) {
+      const turn = Math.sin(j*13+variant), drift = Math.cos(7*j-variant)
+      const t = .064+.849*j/25+.010*drift, a = 2.399963*j+variant+.087*turn
+      const w = (.238+.012*turn)*Math.sin(Math.PI*(.175+.81*t))**.61*(1.18-.26*t)
+      const gap = (-.02+.074*variant+.019*drift)*Math.sin(t*Math.PI)
+      const socket = Math.max(.011,t-.162)
+      const half = .61+.081*drift
+      const root = point(socket,a,Math.min(.47*w,.104,.53*socket),.30)
+      const left = point(t+.04+.016*turn,a+half,w*(.933+.044*drift),.70+.17*turn)
+      const right = point(t+.043-.015*turn,a-half,w*(.921-.031*drift),.74-.19*turn)
+      const lip = point(t+.069+.012*drift,a+.125*turn,w*(1.038+gap),2.14+.24*turn)
+      indices.push(root,left,lip, left,right,lip, right,root,lip, root,right,left)
+    }
   } else if (kind==='cone') {
     // Spiral scales project from a smaller woody core. Each hood
     // starts inside the cone, then flares over the preceding turn.

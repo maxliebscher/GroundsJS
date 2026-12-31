@@ -1,7 +1,9 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to let the node bed skip buried mineral samples.
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from 'three'
+import { step } from './prepared.js'
 import { hash4 } from './hash.js'
 
 // One texel represents 0.39 mm of grit or 0.78 mm of washed gravel.
@@ -54,7 +56,7 @@ export function mineralMap(gravel = false, fineSoil = false) {
       }
     return new Uint8Array(bytes.buffer)
   }
-  const t = new DataTexture((cache[fineSoil ? 2 : +gravel] ??= bake()), N, N)
+  const t = new DataTexture((cache[fineSoil ? 2 : +gravel] ??= step('mineral,' + (fineSoil ? 2 : +gravel), bake).slice()), N, N)
   t.wrapS = t.wrapT = RepeatWrapping
   t.minFilter = LinearMipmapLinearFilter
   t.magFilter = LinearFilter
@@ -72,6 +74,13 @@ float gTimber=0.;
 float gSnowShare=0.;
 #endif
 void sampleMineral(vec2 p, vec2 dx, vec2 dy, inout Surface s){
+#if defined(IMPRINTS) || defined(GROWTH)
+  // Take derivatives across the whole quad, even at a moss boundary.
+  vec3 du=dFdx(gWp), dv=dFdy(gWp);
+#endif
+#ifdef NODE_MOSS
+  if(mossHidden()) return;
+#endif
   const mat2 turn=mat2(.8,.6,-.6,.8);
 #ifdef CAMP_SOIL
   p*=2.666667; dx*=2.666667; dy*=2.666667;
@@ -94,7 +103,6 @@ void sampleMineral(vec2 p, vec2 dx, vec2 dy, inout Surface s){
 #if defined(IMPRINTS) || defined(GROWTH)
   // Reproject grain onto the two wall planes. Derivatives include the
   // actual vertical displacement, so the wall gets the same grain pitch.
-  vec3 du=dFdx(gWp), dv=dFdy(gWp);
   vec3 face=gFace(du,dv);
   if(face.y<.96){
     float pitch=1.23*512./float(textureSize(gMineral,0).x);
@@ -110,6 +118,9 @@ void sampleMineral(vec2 p, vec2 dx, vec2 dy, inout Surface s){
   float footprint=max(length(dx),length(dy));
   float mid=smoothstep(.0007,.003,footprint);
   float strength=smoothstep(.22,.85,s.rough)*(1.-s.metal*.7);
+#ifdef NODE_MOSS
+  strength=mossMineral(strength);
+#endif
 #ifdef MIXED_SNOW
   strength*=1.-gSnowShare;
 #endif

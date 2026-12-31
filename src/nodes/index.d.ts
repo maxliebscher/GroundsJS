@@ -1,7 +1,8 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-import type { BufferGeometry, Camera, Mesh, MeshStandardMaterial, Object3D, Scene } from 'three'
+// Modified to describe the node-only moss options, bark samples and fields.
+import type { BufferGeometry, Camera, DataTexture, Mesh, MeshStandardMaterial, Object3D, Scene, Vector4 } from 'three'
 import type { MeshStandardNodeMaterial, NodeMaterial, WebGPURenderer } from 'three/webgpu'
 import type * as GL from '../index.js'
 import type * as FlowAPI from '../flow/index.js'
@@ -21,19 +22,46 @@ export { createDeformation, groundPresets, campGround, growthModes } from '../in
 export interface Ground extends Omit<GL.Ground, 'mesh'> {
   mesh: Mesh<BufferGeometry, MeshStandardNodeMaterial>
 }
+export interface LivingGroundOptions extends GL.LivingGroundOptions {
+  /** Raised woodland and joint moss. Set false to use the previous surface and scatter. */
+  moss?: boolean
+}
+export type GroundWeather = GL.GroundWeather & {
+  /** Signed distance to bark in bed metres. Positive outside the trunk. */
+  treeFoot?: GL.SignedDistance
+  /** Candidate shoots on bark in bed coordinates. Cover and moisture are in [0,1]. */
+  barkSites?: readonly {
+    at: readonly [number, number, number]
+    normal: readonly [number, number, number]
+    cover: number
+    moisture: number
+  }[]
+}
+interface MossOptions {
+  living?: boolean | LivingGroundOptions
+  weather?: GroundWeather | null
+}
+type MossFields = {
+  /** Runner direction (XY) and start/end heights of the crown in metres (ZW). */
+  gMossBed?: GL.GroundUniform<Vector4>
+  /** Folded leaf exposure and height, shared by both backends. */
+  gMossTile?: GL.GroundUniform<DataTexture>
+}
 export type SurfacesGround = Omit<GL.SurfacesGround, 'mesh' | 'grid'> & {
   mesh: Mesh<BufferGeometry, MeshStandardNodeMaterial>
+  uniforms: GL.SurfacesGround['uniforms'] & MossFields
 } & (Regular | WithGrid)
 export interface SurfaceMaterial extends Omit<GL.SurfaceMaterial, 'material'> {
   material: MeshStandardNodeMaterial
+  uniforms: GL.SurfaceMaterial['uniforms'] & MossFields
 }
-export interface CreateSurfacesOptions extends Omit<GL.CreateSurfacesOptions, 'material'> {
+export interface CreateSurfacesOptions extends Omit<GL.CreateSurfacesOptions, 'material' | keyof MossOptions>, MossOptions {
   material?: MeshStandardMaterial | MeshStandardNodeMaterial
 }
-export interface CreateLitterOptions extends Omit<GL.CreateLitterOptions, 'material'> {
+export interface CreateLitterOptions extends Omit<GL.CreateLitterOptions, 'material' | keyof MossOptions>, MossOptions {
   material?: MeshStandardMaterial | MeshStandardNodeMaterial
 }
-export interface SurfaceMaterialOptions extends Omit<GL.SurfaceMaterialOptions, 'material'> {
+export interface SurfaceMaterialOptions extends Omit<GL.SurfaceMaterialOptions, 'material' | keyof MossOptions>, MossOptions {
   material?: MeshStandardMaterial | MeshStandardNodeMaterial
 }
 

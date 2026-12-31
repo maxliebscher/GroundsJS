@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Limit demo requests to public assets and stream GET responses.
 // Share the demo server with the local thumbnail generator.
+// Added the WeedsJS example modules to the public file list.
 import { createReadStream, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { realpath, stat } from 'node:fs/promises'
@@ -49,7 +50,8 @@ function filePath(path) {
 }
 
 function publicPath(route) {
-  return publicFiles.has(route) || publicDirectories.some(directory => route.startsWith(directory))
+  return publicFiles.has(route) || publicDirectories.some(directory => route.startsWith(directory)) ||
+    /^node_modules\/weedsjs\/src\/[\w-]+\.js$/.test(route)
 }
 
 export function localFile(url) {

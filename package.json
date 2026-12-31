@@ -13,6 +13,7 @@
     ".": { "types": "./src/index.d.ts", "grounds-assets": "./src/index.assets.js", "default": "./src/index.js" },
     "./nodes": { "types": "./src/nodes/index.d.ts", "grounds-assets": "./src/nodes/index.assets.js", "default": "./src/nodes/index.js" },
     "./height": { "types": "./src/height.d.ts", "default": "./src/height.js" },
+    "./worker": { "types": "./src/worker.d.ts", "default": "./src/worker.js" },
     "./paving": { "types": "./src/paving.d.ts", "default": "./src/paving.js" },
     "./paths": { "types": "./src/paths/index.d.ts", "default": "./src/paths/index.js" },
     "./textures/*": "./textures/*",
@@ -37,6 +38,7 @@
     "@types/three": "0.187.0",
     "playwright": "1.62.1",
     "konstruktjs": "github:maxliebscher/KonstruktJS#26472975abd4a08d17d1468e455a10a6c403b502",
+    "weedsjs": "github:maxliebscher/WeedsJS#ffd691e7a6c3a971dd07d5c565cfee4055730a9a",
     "three": "0.187.0",
     "typescript": "5.9.3"
   }

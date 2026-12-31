@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to keep parity comparisons on the common moss baseline.
 // Modified to add isolated controls for the throughput benchmark.
 // Both the interactive comparison and the batch run use this catalogue.
 import {
@@ -99,7 +100,7 @@ function liquid(api, name, renderer) {
 }
 
 function create(api, { group, name }, renderer, textures, quality) {
-  const options = { quality, textures, size: [4, 4] }
+  const options = { quality, textures, size: [4, 4], living: { moss: false } }
   const seed = settings.seed
   switch (group) {
     case 'benchmark':

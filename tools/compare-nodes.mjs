@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Updated selection of moss views and their local reference.
 // Run on a machine with a real, hardware-accelerated browser.
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -13,6 +14,7 @@ import { paths, shotList } from '../examples/compare-nodes/living.js'
 import { benchmarkDefaults, doublePixels, summarize } from '../examples/compare-nodes/benchmark.js'
 import { audit, imageFiles, limits, motionLimits, motionViolations, selectCases } from './nodes-report.mjs'
 import { demoServer } from './serve.mjs'
+import { loadReference, mossAudit, mossChecks, mossGallery, mossPlan } from './moss-report.mjs'
 
 const { values } = parseArgs({ options: {
   backend: { type: 'string', default: 'both' },
@@ -22,6 +24,7 @@ const { values } = parseArgs({ options: {
   performance: { type: 'boolean', default: false },
   litter: { type: 'boolean', default: false },
   living: { type: 'boolean', default: false },
+  moss: { type: 'boolean', default: false },
   frames: { type: 'string' },
   batches: { type: 'string' },
   'batch-ms': { type: 'string' },
@@ -38,12 +41,15 @@ for (const [option, choices] of Object.entries({
   if (!choices.includes(values[option])) throw new Error('Expected --' + option + ' ' + choices.join(' | '))
 }
 const backends = values.backend === 'both' ? ['webgpu', 'webgl'] : [values.backend]
-const { view, quality, shadows, performance: timing, litter } = values
+const { view, quality, shadows, performance: timing, litter, moss } = values
+if (moss && (litter || timing || values.living || values.filter ||
+    ![undefined,'changed','forestFloor'].includes(values.only) || quality !== 'high'))
+  throw new Error('Use --moss alone, with --only changed or with --only forestFloor.')
 if (litter && (timing || values.living || values.filter || values.only || quality !== 'high'))
   throw new Error('Use --litter alone for high quality images and paired GPU timings.')
 if (values.living && timing) throw new Error('--living includes its own paired timings. Use it without --performance.')
 if (values.only !== undefined && values.filter !== undefined) throw new Error('Use either --filter or --only')
-const selected = litter ? [] : selectCases(values.filter ?? values.only, timing)
+const selected = litter || moss ? [] : selectCases(values.filter ?? values.only, timing)
 const benchmark = { ...benchmarkDefaults }
 if (timing && values['max-mae'] !== undefined) throw new Error('--max-mae is for compare:nodes')
 for (const key of ['frames', 'warmup', 'rounds', 'batches', 'batch-ms']) {
@@ -58,12 +64,12 @@ for (const key of ['frames', 'warmup', 'rounds', 'batches', 'batch-ms']) {
   benchmark[key === 'batch-ms' ? 'batchMs' : key] = n
 }
 const report = {
-  started: new Date().toISOString(), mode: litter ? 'litter' : timing ? 'performance' : 'comparison',
-  settings: { ...settings, view, quality, shadows, ...(litter ? { width: 1920, height: 1080, shadows: false } : {}), ...(timing ? {
+  started: new Date().toISOString(), mode: moss ? 'moss' : litter ? 'litter' : timing ? 'performance' : 'comparison',
+  settings: { ...settings, view, quality, shadows, ...(litter || moss ? { width: 1920, height: 1080, shadows: false } : {}), ...(timing ? {
     ...benchmark, doublePixels, heavy: { quality: 'high', shadows: true, shadowMapSize: 1024 },
     completion: { webgl: 'readPixels 1x1', webgpu: 'queue.onSubmittedWorkDone' },
   } : {}) },
-  tolerance: timing ? undefined : limits(values['max-mae']),
+  tolerance: timing || moss ? undefined : limits(values['max-mae']),
   backends, cases: selected.map(entry => entry.id), hardware: {}, results: [], failures: [],
 }
 const folder = join('output', timing ? 'nodes-perf' : 'nodes', report.started.replace(/[:.]/g, '-'))
@@ -87,7 +93,7 @@ async function newPage(browser, url, backend) {
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
   try {
-    await page.goto(url, { waitUntil: 'load' })
+    await page.goto(url, { waitUntil: 'load', timeout: moss ? 120000 : 30000 })
     if (errors.length) throw new Error(errors.join('\n'))
     const hardware = await page.evaluate(() => window.groundsComparison.init())
     if (hardware.backend !== backend) throw new Error('Unexpected renderer fallback')
@@ -270,11 +276,14 @@ function printTimings() {
 }
 
 const server = demoServer()
+if (moss) report.moss = mossPlan(!!values.only, values.only === 'forestFloor')
 let browser
 try {
   await mkdir(folder, { recursive: true })
+  const modules = moss ? loadReference(folder, report.moss.reference) : null
   console.log(timing ? 'Saving performance report.json in' : 'Saving images and report.json in', folder)
-  if (!timing) console.log('Tolerances', report.tolerance)
+  if (moss) console.log('Forest GPU p95 budget above main in ms', report.moss.gpuMs)
+  else if (!timing) console.log('Tolerances', report.tolerance)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   browser = await openBrowser()
@@ -282,8 +291,13 @@ try {
   for (const backend of backends) {
     const origin = 'http://127.0.0.1:' + server.address().port
     try {
-      if (values.living || litter) await livingChecks(browser, origin, backend)
-      if (!litter) await (timing ? profile : capture)(browser, origin, backend)
+      if (moss) {
+        const open = () => newPage(browser, origin + '/examples/compare-nodes/?capture=1&moss=1&backend=' + backend, backend)
+        await mossChecks({ backend, folder, report, save, modules, open, origin })
+      } else {
+        if (values.living || litter) await livingChecks(browser, origin, backend)
+        if (!litter) await (timing ? profile : capture)(browser, origin, backend)
+      }
     }
     catch (error) {
       report.failures.push({ backend, reason: error.message })
@@ -291,7 +305,12 @@ try {
     }
   }
   report.finished = new Date().toISOString()
-  report.audit = await audit(report, folder)
+  report.audit = moss ? mossAudit(report) : await audit(report, folder)
+  if (moss) {
+    const gallery = join(folder, 'index.html')
+    await writeFile(gallery, mossGallery(report))
+    console.log('Open', gallery)
+  }
   if (timing) printTimings()
   await save()
   for (const { backend, id, reason } of report.audit.problems) console.error(backend, id, reason)

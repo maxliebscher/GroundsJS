@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to pack the node moss leaves beside the litter maps.
 // Rasterise the settled footprints once for contact shade and distant colour.
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Vector4 } from 'three'
 import { ownerOf } from '../ownership.js'
@@ -92,39 +93,8 @@ function addPigment(ground, pixels, width, height, mat, bakedOnly) {
   // a mipmapped texture. Keep the CPU weather map and UVs unchanged.
   const needles = ground.uniforms.gNeedles?.value.image
   const sampler = needles ? 'gNeedles' : 'gLitter'
-  const guard = 16, n = needles?.width ?? 0
-  const detail = mat?.detail
-  const band = needles ? n + 2*guard : 0
-  const column = Math.max(n, detail?.width ?? 0)
-  const w = Math.max(mat?.width ?? 0, column ? width + column + 3*guard : width)
-  const top = Math.max(height, band + (detail ? detail.height + 2*guard : 0))
-  const h = mat ? top + 2*guard + mat.height : top
-  const data = w === width && h === height ? pixels : new Uint8Array(4 * w * h)
-  if (data !== pixels) {
-    for (let j = 0; j < height; j++) data.set(pixels.subarray(4*j*width,4*(j+1)*width),4*j*w)
-  }
-  function repeat(image, y) {
-    const n = image.width
-    for (let j = -guard; j < n+guard; j++) for (let i = -guard; i < n+guard; i++) {
-      const from = 4 * ((i+n)%n + (j+n)%n*n)
-      const to = 4 * (width + 2*guard + i + w*(j+guard+y))
-      for (let k = 0; k < 4; k++) data[to+k] = image.data[from+k]
-    }
-    return { value: new Vector4((width+2*guard)/w, (guard+y)/h, n/w, n/h) }
-  }
-  const window = needles && repeat(needles, 0)
-  const scraps = detail && repeat(detail, band)
-  if (mat) {
-    for (let j=0; j<mat.height; j++) {
-      const start = 4*j*mat.width
-      data.set(mat.data.subarray(start, start + 4*mat.width), 4*w*(h-mat.height+j))
-    }
-  }
-  const map = new DataTexture(data, w, h)
-  map.magFilter = LinearFilter
-  map.minFilter = LinearMipmapLinearFilter
-  map.generateMipmaps = true
-  map.needsUpdate = true
+  const moss = needles && ground.uniforms.gMossTile?.value.image
+  const { map, window, scraps, shoots, w, h } = pigmentAtlas(needles, moss, pixels, width, height, mat)
   const material = ground.mesh.material
   ownerOf(material).keep(map)
   const compile = material.onBeforeCompile, key = material.customProgramCacheKey
@@ -138,6 +108,7 @@ function addPigment(ground, pixels, width, height, mat, bakedOnly) {
     shader.uniforms[sampler] = { value: map }
     shader.uniforms.gFallWindow = extent
     if (needles) shader.uniforms.gNeedleWindow = window
+    if (shoots) shader.uniforms.gMossWindow = shoots
     if (scraps) {
       shader.uniforms.gScraps = scraps
       shader.fragmentShader = 'uniform vec4 gScraps;\n' + shader.fragmentShader
@@ -213,4 +184,47 @@ export function raster(geo, width, height, x, z, write) {
       write(k, t, j, l, m, r, f, g, light)
     }
   }
+}
+
+// The depth adapter can also pack just the two repeating maps when the
+// ground has no loose litter. The same guard width protects both atlases.
+export function pigmentAtlas(needles, moss, pixels = new Uint8Array(), width = 0, height = 0, mat) {
+  const guard = 16, n = needles?.width ?? 0
+  const detail = mat?.detail
+  const band = needles ? n + 2*guard : 0
+  // Keep the depth pass within the same sampler budget. The three
+  // repeating maps occupy one column beside the unique footprints.
+  const mossY = band + (detail ? detail.height + 2*guard : 0)
+  const column = Math.max(n, detail?.width ?? 0, moss?.width ?? 0)
+  const w = Math.max(mat?.width ?? 0, column ? width + column + 3*guard : width)
+  const top = Math.max(height, mossY + (moss ? moss.height + 2*guard : 0))
+  const h = mat ? top + 2*guard + mat.height : top
+  const data = w === width && h === height ? pixels : new Uint8Array(4 * w * h)
+  if (data !== pixels) {
+    for (let j = 0; j < height; j++) data.set(pixels.subarray(4*j*width,4*(j+1)*width),4*j*w)
+  }
+  function repeat(image, y) {
+    const n = image.width
+    for (let j = -guard; j < n+guard; j++) for (let i = -guard; i < n+guard; i++) {
+      const from = 4 * ((i+n)%n + (j+n)%n*n)
+      const to = 4 * (width + 2*guard + i + w*(j+guard+y))
+      for (let k = 0; k < 4; k++) data[to+k] = image.data[from+k]
+    }
+    return { value: new Vector4((width+2*guard)/w, (guard+y)/h, n/w, n/h) }
+  }
+  const window = needles && repeat(needles, 0)
+  const scraps = detail && repeat(detail, band)
+  const shoots = moss && repeat(moss, mossY)
+  if (mat) {
+    for (let j=0; j<mat.height; j++) {
+      const start = 4*j*mat.width
+      data.set(mat.data.subarray(start, start + 4*mat.width), 4*w*(h-mat.height+j))
+    }
+  }
+  const map = new DataTexture(data, w, h)
+  map.magFilter = LinearFilter
+  map.minFilter = LinearMipmapLinearFilter
+  map.generateMipmaps = true
+  map.needsUpdate = true
+  return { map, window, scraps, shoots, w, h }
 }

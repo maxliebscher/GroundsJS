@@ -1,6 +1,8 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to isolate the shared forest bed in classic parity checks.
+// Check the pale leaf pigment and the water film on both node backends.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DirectionalLight, Matrix4, Vector3, getConsoleFunction, setConsoleFunction } from 'three'
@@ -59,6 +61,18 @@ test('deposited litter filters the pores and bark cracks at their pixel footprin
   } finally { a.dispose(); b.dispose() }
 })
 
+// r185 and r186 emit temporary assignments for terms that later versions
+// inline. Follow only the assignments feeding the requested output.
+function inputsOf(shader, output) {
+  const wanted = new Set([output]), values = []
+  for (const [, name, value] of [...shader.matchAll(/\b(\w+) = ([^;\n]+);/g)].reverse()) {
+    if (!wanted.delete(name)) continue
+    values.push(value)
+    for (const input of value.match(/\bnode(?:Var|Const)\d+\b/g) ?? []) wanted.add(input)
+  }
+  return values.join('\n')
+}
+
 test('node litter grain coordinates include each LOD offset in the moved ground frame', () => {
   const ground=nodes.createLitter({bedType:'autumn',layers:['slabs'],size:[12,8],density:60,textures:maps()})
   try {
@@ -83,9 +97,10 @@ test('node litter grain coordinates include each LOD offset in the moved ground 
     for(const backend of ['webgl','webgpu']){
       const {vertex:code}=build(mesh,backend)
       assert.doesNotMatch(code,/tileOffset|bedOrigin/)
-      // r185 and r186 inline the instance matrix. Later versions name it.
-      assert.match(code,/ground_vBed = \( (?:nodeConst\d+|mat4(?:x4<f32>)?\( nodeAttribute[^)]+\)) \* vec4/,
+      const point = inputsOf(code, 'ground_vBed')
+      assert.match(point,/^\( (?:node(?:Const|Var)\d+|mat4(?:x4<f32>)?\( nodeAttribute[^)]+\)) \* vec4(?:<f32>)?\( position, 1\.0 \)/,
         'grain mapping must use the existing instance transform')
+      assert.match(point, /mat4(?:x4<f32>)?\( nodeAttribute/)
     }
   } finally { ground.dispose() }
 })
@@ -165,8 +180,44 @@ test('the forest vertex table is fetched once per corner and retained by clones'
   } finally { clone.dispose(); g.dispose() }
 })
 
-test('the forest mix uses the same fitted solids, tissue and distance bands on both renderers', () => {
-  const opts = { layers:['forestFloor'], size:[1.2,1.2], litter:{ density:56, deposit:()=>1, seed:528 } }
+test('pale beech leaves stay grey-beige and darken as the surface gets glossier', () => {
+  const ground = nodes.createLitter({ bedType:'autumn', species:['beech'], size:[1.5,1.5], density:120 })
+  try {
+    let pale = 0, first
+    for (const tile of ground.group.children) if (tile.isLOD) {
+      const mesh = tile.children[0]
+      first ??= mesh
+      const colour = mesh.instanceColor, state = mesh.geometry.attributes.litterState
+      for (let i=0; i<mesh.count; i++) {
+        const r = colour.getX(i), g = colour.getY(i), b = colour.getZ(i)
+        assert.ok(Math.max(r,g,b)<.55)
+        if (state.getY(i)<2/3) continue
+        assert.ok(r>g && g>b && b>.43*r,'bleached beech retains a warm neutral tint')
+        pale++
+      }
+    }
+    assert.ok(pale>5)
+    const m = first.material
+    let previous = 1.01, roughness = 1
+    for (const wet of [0,.45,.78,1]) {
+      ground.setWetness(wet)
+      assert.ok(m.color.r<previous && m.roughness<roughness)
+      previous = m.color.r
+      roughness = m.roughness
+    }
+    // Both passes use the live material tint to limit even the veins.
+    // The branch excludes wood and stone in the same instanced draw.
+    for (const backend of ['webgpu','webgl']) {
+      const {fragment} = build(first,backend)
+      assert.match(fragment,/ground_vBlade > 6\.5.*ground_vBlade < 12\.5/)
+      assert.match(fragment,/\.x \* 0\.54\b/)
+      assert.match(fragment,/mix\( groundRoughness, 0\.95, 0\.35 \)/)
+    }
+  } finally { ground.dispose() }
+})
+
+test('the common forest bed uses the same fitted solids, tissue and distance bands on both renderers', () => {
+  const opts = { layers:['forestFloor'], living:{ moss:false }, size:[1.2,1.2], litter:{ density:56, deposit:()=>1, seed:528 } }
   const a=gl.createSurfaces(opts), b=nodes.createSurfaces(opts)
   const eye={ position:new Vector3(0,.35,0) }
   const solids=g=>g.group.children.filter(t=>t.isLOD)
@@ -179,7 +230,9 @@ test('the forest mix uses the same fitted solids, tissue and distance bands on b
       assert.match(vertex,/litterState/)
       assert.match(vertex,/ground_vBand/)
       assert.match(fragment,/ground_vTissue/)
-      assert.match(fragment,/indirectDiffuse .+0\.22, 0\.15, 0\.058/)
+      const light = inputsOf(fragment, 'indirectDiffuse')
+      assert.match(light, /indirectDiffuse \+/)
+      assert.match(light, /0\.22, 0\.15, 0\.058/)
       assert.ok(fragment.match(/discard/g)?.length>=2)
       const distant=converted[0].children[2]
       assert.ok(distant.material.transparent && distant.material.forceSinglePass && distant.material.depthWrite)
@@ -210,7 +263,7 @@ test('all growth modes retain substrate textures and moss geometry', () => {
   assert.equal(nodes.growthModes, gl.growthModes)
   for (const growth of nodes.growthModes) {
     const options = {
-      layers: ['slabs'], size: [1, 1], quality: 'high',
+      layers: ['slabs'], size: [1, 1], quality: 'high', living: { moss: false },
       weather: { growth, moss: 1, age: 1, moisture: 1, shade: 1 },
     }
     const a = gl.createSurfaces(options), b = nodes.createSurfaces(options)

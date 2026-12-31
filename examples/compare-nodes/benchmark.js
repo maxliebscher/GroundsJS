@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to advance the node frame for the moss camera strips.
 import { gpuTimer } from './gpu-timer.js'
 import { profileCompilation } from './compilation.js'
 
@@ -95,7 +96,7 @@ function check(renderer) {
 // shadow nodes cache by camera and frame ID even if the camera moved.
 // r188 exposes updateFrame. Mirror Animation.update on r185–187 only
 // inside this dedicated benchmark renderer.
-function frameClock(renderer) {
+export function frameClock(renderer) {
   if (!renderer.isWebGPURenderer) return null
   if (renderer.updateFrame) {
     renderer.frameAutoUpdate = false
