@@ -32,7 +32,7 @@ export type PathBounds = Readonly<{ min: PathVector3; max: PathVector3 }>
 export type PathPartRole =
   | 'roadbed' | 'carriageway' | 'gutter' | 'kerb' | 'shoulder' | 'crossing-transition'
   | 'sidewalk-bed' | 'sidewalk' | 'sidewalk-joint' | 'crossing-tactile' | 'crosswalk'
-  | 'drain-frame' | 'drain-sump' | 'drain-grate' | 'drain-rim' | 'drain-cover'
+  | 'grate' | 'drain-frame' | 'drain-sump' | 'drain-grate' | 'drain-rim' | 'drain-cover'
   | 'channel-bed' | 'channel-wall' | 'channel-floor' | 'slot-cover' | 'gravel-fill'
   | 'driveway-slab' | 'island' | 'island-kerb' | 'slab' | 'stepping-stone' | 'curb'
   | 'bedding' | 'flagstone' | 'cobble' | 'mosaic-sett' | 'border-sett' | 'grate-ring'
@@ -41,7 +41,7 @@ export type PathPartRole =
 export type PathSurfaceRole =
   | 'roadbed' | 'carriageway' | 'gutter' | 'kerb' | 'shoulder' | 'crossing-transition'
   | 'sidewalk' | 'crosswalk' | 'drain-rim' | 'drain-cover' | 'channel-floor' | 'gravel-fill'
-  | 'slab' | 'stepping-stone' | 'island' | 'tree-grate'
+  | 'slab' | 'stepping-stone' | 'island' | 'island-kerb' | 'grate' | 'tree-grate'
 
 export interface PathPart {
   id: string

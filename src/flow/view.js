@@ -285,10 +285,10 @@ export function createFlowView(f, renderer, options = f.resolution) {
     state.image.data[i * 4 + 3] = f.wet[i]
   }
   forcing.image.data = state.image.data
-  f.bindPass(solve)
+  const unbind = f.bindPass(solve)
   update()
   function dispose() {
-    f.bindPass(null)
+    unbind()
     group.removeFromParent()
     for (const m of [...parts, clasts, mesh, pass]) {
       m.geometry.dispose()
