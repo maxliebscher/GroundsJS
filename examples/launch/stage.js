@@ -365,5 +365,5 @@ export function stage(canvas,textures) {
     }
     return prepared<stations.length
   }
-  return {draw,prepareNext,prepareCourse,trackHeight,resize:(w,h)=>{cam.aspect=w/h;renderer.setSize(w,h,false)},renderer}
+  return {draw,prepareNext,prepareCourse,trackHeight,restore:snow.invalidate,resize:(w,h)=>{cam.aspect=w/h;renderer.setSize(w,h,false)},renderer}
 }

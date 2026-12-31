@@ -9,7 +9,7 @@ import { layRoad, pathKinds } from '../src/paths/index.js'
 import { loadTextures } from '../src/textures.js'
 import { gardens } from './paths-garden.js'
 import { isolated, kinds, pathView, stops } from './paths-plan.js'
-import { onDemand } from './frames.js'
+import { onDemand, redrawOnRestore } from './frames.js'
 import { lightStudy, qualityOf, resize, sceneryKit } from './study-scene.js'
 
 const url = new URL(location.href), query = url.searchParams
@@ -118,9 +118,6 @@ addEventListener('resize', () => {
   if (!free && (camera.aspect < 1) !== portrait) jump(current)
   request()
 })
-renderer.domElement.addEventListener('webglcontextrestored', () => {
-  renderer.shadowMap.needsUpdate = true
-  request()
-})
+redrawOnRestore(renderer, request)
 draw()
 document.documentElement.dataset.ready = 'yes'

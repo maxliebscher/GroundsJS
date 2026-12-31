@@ -12,6 +12,7 @@ import { slabRoad, keyedPath, keyGrowth, bankPlants, aggregateGrowth } from './p
 import { court, courtFooting } from './paving-court.js'
 import { daylight, openSky } from './daylight.js'
 import * as T from 'three'
+import { redrawOnRestore } from './frames.js'
 import { createSurfaces } from '../src/surfaces.js'
 import { createStoneField } from '../src/stone-field.js'
 import { getSurface } from '../src/surfaces/index.js'
@@ -185,6 +186,7 @@ function draw() {
   renderer.render(scene, camera)
 }
 addEventListener('resize', draw)
+redrawOnRestore(renderer, draw)
 draw()
 // A second animation callback may run before the first draw has
 // finished. Poll a single WebGL 2 fence without blocking the browser.

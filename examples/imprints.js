@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 import { busyGround, focus, wideGrid } from './busy-ground.js'
+import { inTiles, redrawOnRestore } from './frames.js'
 import { swellNoise as noise } from '../src/surfaces/base.js'
 import * as T from 'three'
 import { createGrounds, campGround, createSurfaces } from '../src/index.js'
 import { daylight } from './daylight.js'
 
-const renderer = new T.WebGLRenderer({ canvas: document.querySelector('canvas'), antialias: true })
+const renderer = new T.WebGLRenderer({ canvas: document.querySelector('canvas'), antialias: true, preserveDrawingBuffer: true })
 renderer.setSize(1280, 720, false)
 renderer.toneMapping = T.NeutralToneMapping
 renderer.shadowMap.enabled = true
@@ -141,7 +142,17 @@ function build(n, kind, heightView) {
   }
 }
 
-let active
+let active, ms
+const picture = inTiles(renderer, scene, camera)
+async function present() {
+  delete document.documentElement.dataset.ready
+  const counts = await picture()
+  if (!counts) return
+  const { triangles, calls } = counts
+  document.querySelector('output').textContent =
+    ms + ' ms build · ' + calls + ' calls · ' + triangles.toLocaleString('en') + ' triangles'
+  document.documentElement.dataset.ready = 'yes'
+}
 function draw() {
   active?.dispose()
   const y = Number(document.querySelector('#height').value)
@@ -169,12 +180,10 @@ function draw() {
   camera.position.set(targetX, y, targetZ + y * (busy && y === 1.7 ? 0.9 : y === 1.7 ? 0.67 : 0.25))
   camera.lookAt(targetX, 0, targetZ)
   active.update(camera)
-  const ms = Math.round(performance.now() - start)
-  renderer.render(scene, camera)
-  const { triangles, calls } = renderer.info.render
-  document.querySelector('output').textContent =
-    ms + ' ms build · ' + calls + ' calls · ' + triangles.toLocaleString('en') + ' triangles'
+  ms = Math.round(performance.now() - start)
+  present()
 }
+redrawOnRestore(renderer, present)
 document.querySelector('form').addEventListener('change', draw)
 window.addEventListener('pagehide', (e) => {
   if (e.persisted) return

@@ -175,6 +175,8 @@ export function printSnow(uniforms) {
   scene.add(quad)
   let last=-1
   return {
+    // The pressed snow lives only on the card.
+    invalidate() { last=-1 },
     prepare() {
       uniforms.title.value??=dies(['GroundsJS'],snowDie.width,snowDie.height)
     },

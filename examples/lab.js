@@ -9,7 +9,7 @@ import { parity, tempo } from './measure.js'
 import { SURFACES } from './sites.js'
 import { adjacent, conditions, moveCamera, names, plots, RADIUS, sections, shot, treatment, viewName } from './lab-study.js'
 import { contactModels, fieldSheet, supportBall, tennisBall, verge } from './lab-setting.js'
-import { onDemand } from './frames.js'
+import { onDemand, redrawOnRestore } from './frames.js'
 import { lightStudy, qualityOf, resize, sceneryKit, SUN } from './study-scene.js'
 
 const url = new URL(location.href), query = url.searchParams
@@ -181,10 +181,7 @@ controls.addEventListener('start', () => {
 })
 controls.addEventListener('change', refresh)
 addEventListener('resize', () => { size(); refresh() })
-canvas.addEventListener('webglcontextrestored', () => {
-  renderer.shadowMap.needsUpdate = true
-  refresh()
-})
+redrawOnRestore(renderer, refresh)
 open(site.value, { initial: true })
 window.lab = {
   parity: name => parity(renderer, name),
