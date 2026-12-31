@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace, TextureLoader } from 'three'
 import { textureURLs } from './texture-urls.js'
+import { step } from './prepared.js'
 
 function noisePixels(size, seed) {
   let s = seed
@@ -29,7 +30,7 @@ function noisePixels(size, seed) {
 const tiles = new Map()
 export function noiseTexture(size = 256, seed = 7) {
   const cache = seed === 7 && (size === 128 || size === 256)
-  if (cache && !tiles.has(size)) tiles.set(size, noisePixels(size, seed))
+  if (cache && !tiles.has(size)) tiles.set(size, step('noise,' + size, () => noisePixels(size, seed)).slice())
   const data = cache ? tiles.get(size).slice() : noisePixels(size, seed)
   const t = new DataTexture(data, size, size, RGBAFormat)
   t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true

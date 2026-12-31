@@ -4,6 +4,7 @@
 import { DataTexture, LinearMipmapLinearFilter, LinearFilter, SRGBColorSpace } from 'three'
 import { hashValues, hashWord } from '../hash.js'
 import { smooth } from './base.js'
+import { step } from '../prepared.js'
 
 // Nearest and runner-up sites. Their distance difference narrows toward a joint.
 export function cell(x, z, pitch, jitter = 0.86, out = {}) {
@@ -139,50 +140,54 @@ export function bakeLayer(l, size, centre, roots) {
   const [w, h] = size.map((v) => Math.min(roots ? 1280 : l.surface.bakeLimit ?? 1120,
     Math.ceil(v / ((roots ? .003 : pitch) * l.scale))))
   const footprint = Math.max(size[0] / w, size[1] / h) / l.scale
-  const data = new Uint8ClampedArray(w * h * 4)
-  const point = [], pixel = {}
-  // Finish narrow strips while neighbouring rows still share cached sites.
-  const strip = l.surface.bakeStrip ? Math.max(1, Math.floor(l.surface.bakeStrip * l.scale * w / size[0])) : w
-  for (let start = 0; start < w; start += strip) {
-    const end = Math.min(start + strip, w)
-    for (let j = 0; j < h; j++) for (let i = start; i < end; i++) {
-      const x = centre[0] + ((i + 0.5) / w - 0.5) * size[0],
-        z = centre[1] + ((j + 0.5) / h - 0.5) * size[1]
-      if (pixel.coverage !== undefined) pixel.coverage = undefined
-      const { rgb, gain, depth, coverage } = paint(
-        (x * l.cos + z * l.sin) / l.scale,
-        (z * l.cos - x * l.sin) / l.scale,
-        footprint, pixel,
-      )
-      const k = 4 * (i + j * w)
-      const g = dataMap ? 1 : Math.sqrt(gain)
-      data[k] = (rgb >> 16) * g
-      data[k + 1] = ((rgb >> 8) & 255) * g
-      data[k + 2] = (rgb & 255) * g
-      data[k + 3] = 255 * (coverage ?? -depth / relief)
-      if (roots) {
-        // Keep the squared pigment linear through filtering. GB carry
-        // distance and lift. Where bark replaces humus, A holds grooves.
-        data[k] = data[k] * data[k] / 255
-        const cap = roots(x, z, point)
-        const lift = cap[2] / l.scale
-        data[k + 1] = 128 + 800 * cap[1] / l.scale
-        data[k + 2] = 255 * lift / .16
-        // Differentiate one continuous relief field. A step between two
-        // alpha encodings would turn the collar into a row of wet facets.
-        const soil = data[k + 3] + humusBias
-        if (lift > .003) {
-          const bark = 255 * (.5 - cap[3] / (relief * l.scale))
-          data[k + 3] = soil + (bark - soil) * smooth(.003, .012, lift)
-        } else data[k + 3] = soil
-      } else if (!dataMap) {
-        data[k] = pigmentLut[data[k]]
-        data[k + 1] = pigmentLut[data[k + 1]]
-        data[k + 2] = pigmentLut[data[k + 2]]
+  const bytes = step(['layer', l.surface.name, w, h, ...size, ...centre, l.cos, l.sin, l.scale].join(), paintLayer)
+  function paintLayer() {
+    const data = new Uint8ClampedArray(w * h * 4)
+    const point = [], pixel = {}
+    // Finish narrow strips while neighbouring rows still share cached sites.
+    const strip = l.surface.bakeStrip ? Math.max(1, Math.floor(l.surface.bakeStrip * l.scale * w / size[0])) : w
+    for (let start = 0; start < w; start += strip) {
+      const end = Math.min(start + strip, w)
+      for (let j = 0; j < h; j++) for (let i = start; i < end; i++) {
+        const x = centre[0] + ((i + 0.5) / w - 0.5) * size[0],
+          z = centre[1] + ((j + 0.5) / h - 0.5) * size[1]
+        if (pixel.coverage !== undefined) pixel.coverage = undefined
+        const { rgb, gain, depth, coverage } = paint(
+          (x * l.cos + z * l.sin) / l.scale,
+          (z * l.cos - x * l.sin) / l.scale,
+          footprint, pixel,
+        )
+        const k = 4 * (i + j * w)
+        const g = dataMap ? 1 : Math.sqrt(gain)
+        data[k] = (rgb >> 16) * g
+        data[k + 1] = ((rgb >> 8) & 255) * g
+        data[k + 2] = (rgb & 255) * g
+        data[k + 3] = 255 * (coverage ?? -depth / relief)
+        if (roots) {
+          // Keep the squared pigment linear through filtering. GB carry
+          // distance and lift. Where bark replaces humus, A holds grooves.
+          data[k] = data[k] * data[k] / 255
+          const cap = roots(x, z, point)
+          const lift = cap[2] / l.scale
+          data[k + 1] = 128 + 800 * cap[1] / l.scale
+          data[k + 2] = 255 * lift / .16
+          // Differentiate one continuous relief field. A step between two
+          // alpha encodings would turn the collar into a row of wet facets.
+          const soil = data[k + 3] + humusBias
+          if (lift > .003) {
+            const bark = 255 * (.5 - cap[3] / (relief * l.scale))
+            data[k + 3] = soil + (bark - soil) * smooth(.003, .012, lift)
+          } else data[k + 3] = soil
+        } else if (!dataMap) {
+          data[k] = pigmentLut[data[k]]
+          data[k + 1] = pigmentLut[data[k + 1]]
+          data[k + 2] = pigmentLut[data[k + 2]]
+        }
       }
     }
+    return new Uint8Array(data.buffer)
   }
-  const map = new DataTexture(new Uint8Array(data.buffer), w, h)
+  const map = new DataTexture(bytes, w, h)
   if (roots) map.userData.forestRoots = true
   else if (!dataMap) map.colorSpace = SRGBColorSpace
   map.generateMipmaps = true

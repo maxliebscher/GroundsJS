@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to share the cobble finish with an irregular, unlined stone bed.
 import { flagDebris } from './flag-debris.js'
 import { flagSites } from './flag-sites.js'
 import { castGLSL, seamMoss, concreteFinish, polishedFinish, washedFinish, cornerFault, slabLevel } from './cast.js'
@@ -31,9 +32,9 @@ function block(x, z) {
   const edge = Math.min(a, b, (a + b - bevel) * 0.74, cut) - 0.016 * h[0] ** 3
   return { edge, h, r: Math.hypot(u, v) }
 }
-function flags(wild) {
+function flags(wild, cobble = block) {
   const depth = wild ? 0.029 : 0.014
-  const flag = wild ? block : (x, z) => cell(1.31 * x + 0.44 * z, z, 0.294, 0.99)
+  const flag = wild ? cobble : (x, z) => cell(1.31 * x + 0.44 * z, z, 0.294, 0.99)
   const palette = wild
     ? [0xb0aaa3, 0xbeb9b1, 0xac9f98, 0x939698, 0xa59c92, 0x93918f]
     : [0x70716f, 0x897f79, 0x8e8982, 0xa59989, 0x686967]
@@ -96,6 +97,22 @@ function flags(wild) {
     },
   })
 }
+// In a hand-set bed the two nearest stones own the cut between them.
+// Perturb their shared coordinates, then round the individual shoulders.
+// Both the mesh and the height atlas use this same stone identification.
+export function looseCobbles() {
+  const site = {}
+  return flags(true,(x,z) => {
+    const u = .91*x+.414*z, v = .91*z-.414*x
+    const a = u+.086*(noise(1.72*x,.88*z,61)-.5)+.011*(noise(36*u,41*v,62)-.5)
+    const b = v+.081*(noise(1.19*x,1.71*z,63)-.5)+.009*(noise(42*u,27*v,64)-.5)
+    const c = cell(a*.936,b*1.065,.139,.85,site)
+    const rim = (.597+.154*c.h[2]-c.r)*.134
+    c.edge = Math.min(c.edge,rim)-.0011-.0032*c.h[0]**3
+    return c
+  })
+}
+
 // Shared displacement for both sides of each interlock, in metres.
 export function keyOffset(x,z) {
   return [.007*Math.sin(3.1*z+1.6*x)+.0023*Math.sin(14*z-4*x),

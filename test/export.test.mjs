@@ -1,4 +1,5 @@
 // Added a check for the module paths in the exported comparison page.
+// Updated the oak and plant geometry imports checked in the exported studies.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -12,14 +13,18 @@ test('the exported comparison page can load every module in its import map', asy
   const dir = await mkdtemp(join(tmpdir(), 'ground-site-'))
   try {
     await buildSite(dir)
-    const page = join(dir, 'examples', 'compare-nodes')
-    const html = await readFile(join(page, 'index.html'), 'utf8')
-    const { imports } = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1])
-    for (const [key, file] of Object.entries(imports)) {
-      assert.ok(!file.includes('node_modules'), key)
-      const path = key === 'three/addons/' ? file + 'utils/BufferGeometryUtils.js' : file
-      assert.ok((await readFile(join(page, path))).length, key)
+    for (const [folder,name] of [['compare-nodes','index.html'],['','moss.html']]) {
+      const page = join(dir, 'examples', folder)
+      const html = await readFile(join(page, name), 'utf8')
+      const { imports } = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1])
+      for (const [key, file] of Object.entries(imports)) {
+        assert.ok(!file.includes('node_modules'), key)
+        const path = key === 'three/addons/' ? file + 'utils/BufferGeometryUtils.js' : file
+        assert.ok((await readFile(join(page, path))).length, key)
+      }
     }
+    for (const file of ['LICENSE','NOTICE','src/geometry.js','src/trunk-flare.js'])
+      assert.deepEqual(await readFile(join(dir,'vendor/weedsjs',file)),await readFile(join('node_modules/weedsjs',file)))
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

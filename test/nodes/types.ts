@@ -1,11 +1,13 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Compile as a consumer through the package export map.
+// Modified to exercise node moss as a consumer through the package export map.
+// Cover static paving wear and the new local bark samples.
 import * as GL from 'groundsjs'
 import * as G from 'groundsjs/nodes'
 import { createGrounds } from 'groundsjs/height'
 import { createPaving } from 'groundsjs/paving'
+import { bakeGround, buildGround, loadGround, serveGround } from 'groundsjs/worker'
 import { buildPath } from 'groundsjs/paths'
 import { createFlow, createFlowView } from 'groundsjs/flow'
 import { createReactiveGround } from 'groundsjs/reactive'
@@ -47,6 +49,21 @@ G.readField(ground.uniforms.gMap.value, field)
 const film: number = ground.uniforms.gWet.value
 const drying: number = plain.uniforms.gReceding.value
 const switches: G.LivingGroundOptions = { cavities: true, wetness: false }
+const shade: G.GroundWeather = { growth: 'carpet', moss: .9, treeFoot: (x, z) => Math.hypot(x, z) - .2,
+  barkSites: [{ at: [.2,.16,0], normal: [1,0,0], cover: .7, moisture: .9 }] }
+const bed = G.createSurfaces({ layers: ['forestFloor'], weather: shade, living: { moss: true } })
+bed.uniforms.gMossBed?.value.toArray()
+bed.uniforms.gMossTile?.value.image
+G.createLitter({ bedType: 'forest', living: { moss: false } })
+G.createSurfaceMaterial({ layers: ['slabs'], size: [2, 2], weather: { growth: 'joints', moss: .9 } })
+const traffic = (x: number, z: number) => Math.abs(z - .08 * Math.sin(x)) < .14 ? 1 : .06
+G.createSurfaces({ layers: ['wildCobbles'], wear: traffic, weather: { growth: 'joints', moss: 1, wear: traffic } })
+// @ts-expect-error a tree footprint is a signed distance field
+G.createSurfaces({ layers: ['forestFloor'], weather: { treeFoot: 1 } })
+// @ts-expect-error a bark sample also needs a surface normal
+G.createSurfaces({ layers: ['forestFloor'], weather: { barkSites: [{ at: [0,0,0], cover: .7, moisture: 1 }] } })
+// @ts-expect-error the legacy entry has no node moss switch
+GL.createSurfaces({ layers: ['forestFloor'], living: { moss: true } })
 GL.createSurfaceMaterial({ layers: ['sand'], living: switches })
 GL.createGroundDepth(GL.createSurfaces(GL.groundPresets.fieldRoad))
 GL.createStoneField({ pattern: 'fan', material: classic })
@@ -167,3 +184,7 @@ const rounded: GL.SurfaceClodsDescription = {
 }
 // @ts-expect-error Loose litter requires the ground mesh and scatter pass.
 GL.createSurfaceMaterial({ layers: ['forestFloor'], litter: { bedType: 'autumn' } })
+const described = (input: { moss: number }): GL.CreateSurfacesOptions => ({ layers: ['cobbles'], weather: { moss: input.moss } })
+serveGround(G.createSurfaces, described)
+const loaded: Promise<G.SurfacesGround> = loadGround(G.createSurfaces, described, { createWorker: () => new Worker('./yard.js'), input: { moss: 1 } })
+const rebuilt: G.SurfacesGround = buildGround(G.createSurfaces, options, bakeGround(G.createSurfaces, options))

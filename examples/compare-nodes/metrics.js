@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to share the unlit-frame check with the moss captures.
 export function compareContacts(a, b) {
   if (!a.length || a.length !== b.length) throw new RangeError('Contact grid sizes differ')
   let max = 0, sum = 0, peakA = 0, peakB = 0
@@ -17,11 +18,11 @@ export function compareContacts(a, b) {
 
 // Both paths can agree on the same unwanted light. Allow one display
 // level for rounding when checking the frame with every light off.
-export function darkPeak(rgba) {
+export function darkPeak(rgba, strict = true) {
   if (!rgba.length || rgba.length % 4) throw new RangeError('Expected an RGBA frame')
   let peak = 0
   for (let i = 0; i < rgba.length; i += 4) peak = Math.max(peak, rgba[i], rgba[i + 1], rgba[i + 2])
-  if (peak > 1) throw new Error('Unlit snow reached RGB level ' + peak)
+  if (strict && peak > 1) throw new Error('Unlit surface reached RGB level ' + peak)
   return peak
 }
 

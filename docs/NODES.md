@@ -1,8 +1,59 @@
 # GroundsJS shader inventory
+<!-- Added the pipeline checks and revised the notes on litter and distant growth. -->
 
 GroundsJS by Max Liebscher, https://github.com/maxliebscher/GroundsJS · Apache-2.0
 
 This is the migration map for the library in `src/`. Paths below are relative to that directory. The [support table](../README.md#webgpu) records which parts can be used from `groundsjs/nodes`. A shader used only by an example is outside the package.
+
+## Living moss
+
+Open [the study](../examples/moss.html) for the forest floor, a tree foot, slab joints and cobble gaps. Each view shares its geometry, seed and camera path with the capture tool. The older scenery studies remain available in the habitat menu. See [API controls](API.md#living-moss) for masks, wind and wetness.
+
+```sh
+node tools/compare-nodes.mjs --moss
+```
+
+Open the printed `output/nodes/<time>/index.html`. The full run saves **64 pairs**. Each backend draws four plots at 0.3, 1.5, 4 and 10 metres, once dry and once at wetness 0.78. Each side has a 1920 × 1080 frame and an eight-step strip of native crops. In `report.json`, `before` is the local main snapshot `a845bbe` and `after` is the working tree. Git supplies the snapshot from local objects without a checkout or fetch. Run from a clone containing that commit.
+
+- At 0.3 m inspect the thinning fringe, folded leaves, scattered capsules and exposed stone. Look for overlapping scale tips on the fallen cones. Compare dry tips and wet beads in the same patch.
+- At 1.5 m inspect the three growth forms and root contact. Check the strips at native size for moving seams or popping silhouettes. The wet forest lists the shoot draws and triangles at the centre pose. Compare `shoots.hidden` and `shoots.visible` for a separate timing pair with the litter budget held fixed.
+- At 4 m check that the surface still carries the shape of the bed. At 10 m the forest and paving cameras look straight down across 9.6 m. The tree camera looks across the paths at an angle so the trunk continues out of frame.
+
+The [oak study](../examples/moss-tree.js) fits the soil to the buttress heights and pockets supplied by WeedsJS. Both sides use the same tree and ground inputs. The example uses the pinned development dependency for the oak and the small plantain rosettes between slabs. The package receives plain samples only.
+
+On the oak, check for broken bands of shoots up to about 30 cm above the soil on the weather side. The oak keeps its original bark triangles. A shared leaf atlas and woodland palette colour the furrows between the shoots. At 30 cm, compare the ground left of the trunk with the forest floor. Look for individual needles and crumbs of earth in breaks in the moss.
+
+Compare the same pale beech leaf dry and at 78% wetness. Its grey-beige surface should darken, with a tighter highlight and visible veins. At 1.5 m, check both woodland plots for small reflections in hollows and a broad, dim sheen on the soil between them.
+
+The gallery reports the centre pose after timing. `instances` sums the instance counts of visible batches in the camera frustum, including shoots and both levels of fading litter. `triangles` and draw calls come from the renderer. The ground and the oak contribute triangles without adding instances.
+
+On the slabs, compare the height of the pads with the chipped edges and check that some cuts show dry sand and brown growth. On the cobbles, look for short fans, tilted pads and feathery shoots of different sizes. Shaded gaps should carry longer strips, with dry breaks and two clear wheel paths. Check the survey for repeating courses.
+
+Both sides use one WebGPURenderer per plot. The timer alternates order over 20 batches per side. **Each pair allows up to +0.1 ms at p95** on either backend, except the tree foot on the WebGL 2 fallback with +0.2 ms. Its soil detail costs up to 0.15 ms there at 0.3 and 1.5 m on an RTX 3080 Laptop GPU. The check compares the two GPU frame times at the 95th percentile for that view. It reports CPU submission separately. A first draw over 200 ms after compilation, missing timestamps, missing images, blank frames or a lit result with the lights off fail the check. The image difference is descriptive because the bed changes. The common catalogue, litter and living comparisons keep `living.moss` off to isolate the features shared with the classic entry.
+
+Use `--only changed` to keep the three nearer forest heights, slabs at 1.5 m and the other close-ups. Use `--only forestFloor` for just the six forest pairs per backend. Both filters keep the same limit and reference. Use `--backend webgpu` or `--backend webgl` to isolate one backend.
+
+### Work per frame
+
+The CPU deposit supplies the height, coverage, litter placement and foot support. On WebGPU, a TSL compute pass reads four diagonal heights and an up-sun blocker into a single filtered slope, hollow and shadow map. It runs on first use and after the deposit, local sun or device changes. Wetness changes reuse it. Active depth pages supply their own relief. The WebGL 2 fallback keeps the same displaced mesh and TSL colour graph and omits the compute pass, close leaf tracing and individual shoot glints.
+
+Above 8.5 m the default woodland switches to its coarse grid. It returns below 8 m. A second packed image on the CPU joins neighbouring crowns across shallow hollows and softens contact shading. It preserves differences in colour between colonies and thins the outer 10–20 cm into scattered shoot tips. The distant tips use the filtered bed texture. Switching grids uploads the selected image once and refreshes the relief. The shader, texture count and physical footing stay the same. At 10 m look for dry, olive and fresh crowns and litter showing between the last shoots.
+
+The litter budget rounds down to the last complete piece and hides tiles that cannot fit one. A fallen woodland cone has a woody core and 26 overlapping scales, totalling 120 triangles.
+
+The canopy reuses the weather grain and broad colour fields. At walking distance it derives the fold from the filtered leaf sample. Extra height taps fade in only below a 1.35 mm pixel footprint. Opaque growth skips hidden mineral layers. Each growth form shares an instance buffer across tiles. Only fertile stands submit capsules. Compaction drops out-of-view and fully collapsed shoots while retaining the original rank for both colour and shadow.
+
+Each joint pad shares one draw with its folded shoots. The pad samples the same leaf texture as the bed. Cobble gaps use up to three draws for shoots. At construction, the bed fits each form to the direction of the gap and divides the tile budget between them. The slab bevel reuses the two stone grain bands, and only steep mossy faces sample the two runoff layers. The wet cobble finish damps the normal in deep gaps and widens the highlight there.
+
+### Checking WebGPU limits without a device
+
+```sh
+node --test --test-concurrency=2 test/nodes/webgpu-limits.test.mjs test/nodes/demo-limits.test.mjs
+```
+
+The first test file builds the WGSL programs for every mesh and material in the four studies at high, medium and low quality, including hidden detail levels. The second runs the comparison catalogue, living surfaces and litter on smaller patches. It uses a prefiltered cube for environment bindings and skips device uploads and readback.
+
+The tests count the vertex layouts and bindings Three generates, including buffers shared between attributes and textures read by both shader stages. The oak uses six buffers for nine attributes. Its test reserves at least one of the eight WebGPU slots. Use the capture run above to check driver compilation, pixels and timings.
 
 ## How the node entry works
 
@@ -61,7 +112,8 @@ The original factories own the geometry, material settings, masks, uniform objec
 | [`createSnowSurface`](SNOW-SURFACE.md) | Local light map, compressed snow, loose pieces and crystal facets | Shared CPU lighting and geometry, node materials and partial texture updates |
 | `reactive/index.js`, `reactive/shaders.js` | One shader pair for near and far deformation and instanced crust. Packed integer heights, trails, local occlusion, snow, mud, dry and wet sand, debug views, shadows and fog | Integer texture loads, bit casts, vertex displacement, interpolated state, fragment lighting and renderer output. Reuse the deformation field, mesh and crust |
 | `litter/index.js`, `litter/grain.js`, `litter/gravel-contact.js` | Leaf and bark markings, veins, normals, transmission, roughness and host contact darkening | Instance and vertex attributes, material channels, directional light contribution and contact texture |
-| `weather.js`, `moss.js` | Deposit vertex and fragment hook for pressed litter and shoots. Moss cushions, lichen, algae, mineral and wall projection inside the weather function | Local coordinates, UVs and growth switches, field gradients, slope and occlusion in the same surface graph |
+| `weather.js`, `moss.js` | Pressed litter, original growth modes, lichen, algae and wall projection | Common weather and substrate graph |
+| `moss-bed.js`, `moss-shoots.js`, `moss-batch.js`, `nodes/moss.js` | The classic entry keeps its original bed | Native TSL canopy, relief compute pass, packed shoot ranks and shared shadow taper |
 
 ## Flow
 
@@ -115,6 +167,7 @@ The [comparison page](../examples/compare-nodes/index.html) renders on request. 
 | `--max-mae` | See limits below | One inclusive sRGB limit from 0 to 255 for all selected pairs, replacing the defaults |
 | `--quality` | `high` | `medium`, `low` |
 | `--litter` | Off | Runs 18 litter comparisons per backend and paired 1080p GPU timings at 0.5, 2 and 10 metres. Use this flag on its own. |
+| `--moss` | Off | Captures four dry and wet [moss studies](#living-moss) from 0.3 to 10 metres. Includes 1080p timings and camera strips. |
 | `--living` | Off | Adds 140 comparisons per backend at 1080p, including walking, close and distant views. The extra scenes have fixed camera and quality settings. |
 | `--view` | `detail` | `plan` |
 | `--shadows` | Off | Enable the directional shadow map |

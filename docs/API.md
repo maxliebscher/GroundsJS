@@ -110,6 +110,34 @@ Depth quality defaults to `high`. Use `medium` or `low` for smaller maps. Both r
 
 Relief shadows follow one sun. Match `setSun` to the scene's directional light. With several direct lights the same fine shadow affects their combined response. With only point or spot lights the ground skips the sun rays. Puddles, mineral highlights and snow glints can exceed 1 in linear colour. Check them with your scene's exposure and tone mapping.
 
+## Build a ground in a worker
+
+A large ground with weather takes hundreds of milliseconds of field, atlas and litter work. `groundsjs/worker` does it beside the page. Options hold functions, which cannot be sent to a worker, so put them in a module that both sides import.
+
+```js
+// yard.js
+export const yard = ({ moss }) => ({ layers: ['cobbles'], size: [8, 20], weather: { moss, litter: .3 } })
+
+// yard-worker.js
+import { createSurfaces } from 'groundsjs/nodes'
+import { serveGround } from 'groundsjs/worker'
+import { yard } from './yard.js'
+serveGround(createSurfaces, yard)
+
+// page.js
+import { createSurfaces } from 'groundsjs/nodes'
+import { loadGround } from 'groundsjs/worker'
+import { yard } from './yard.js'
+const ground = await loadGround(createSurfaces, yard, {
+  createWorker: () => new Worker(new URL('./yard-worker.js', import.meta.url), { type: 'module' }),
+  input: { moss: .5 },
+})
+```
+
+The ground is the same one, byte for byte. If the worker cannot start or throws, the page does the work itself and `onFallback(error)` is called. `input` is plain data. The description must give the same result on both sides, so take random numbers from a seed. Register your own surfaces in the shared module. Living joints, turf, imprints and pressed leaves still do part of their work on the page.
+
+`bakeGround(create, options)` and `buildGround(create, options, steps)` are the two halves, for a worker of your own. The steps can be cloned or transferred and are used once.
+
 ## createLitter(options)
 
 `createLitter` returns the same ground as `createSurfaces` with loose pieces on top. It defaults to `layers: ['forestFloor']` and an autumn leaf bed. Use `bedType: 'forest'` for moss, needles, leaves, twigs and small stones, or `'shingle'` for chipped stones and rounded pebbles. The other beds are `mulch`, `drift`, `needles`, `verge`, `wall`, `roots`, `ivy` and `crossing`.
@@ -176,13 +204,14 @@ Root and stone shading uses a local map over the combined outcrop bounds. For cl
 
 ### Deposits
 
-`weather` accepts the following controls. Strengths range from zero to one. Use `weather: {}` for the basic moisture field alone. Omit weather to preserve the original surfaces. Single-layer forest grounds, volcanic gravel and road slabs in `createSurfaces` supply default deposits when omitted.
+`weather` accepts the following controls. Strengths range from zero to one. Use `weather: {}` for the basic moisture field alone. Omit weather to preserve the original surfaces. Single-layer forest grounds, volcanic gravel, wild cobbles and road slabs in `createSurfaces` supply default deposits when omitted.
 
 | Input | Meaning |
 | --- | --- |
 | `moisture`, `shade`, `slope`, `wear`, `age`, `drainage` | Numbers or functions of group X and Z (world X and Z for standalone materials). Defaults are 0.55, 0.3, estimated slope, the outer wear setting, 0.8 and 0.4. More drainage dries hollows. |
 | `edge`, `wind`, `seed` | Signed distance to shelter, downwind XZ vector and integer scatter seed. Defaults use the nearest transition or rectangle rim, positive X and zero. Initial contacts add shelter. |
 | `moss`, `algae`, `weeds`, `litter` | Film and cushions, dark green stains, joint shoots and a mixture of leaves, needles, twigs and bark. |
+| `growth` | Moss and lichen pattern. On `forestFloor`, `carpet` combines cushions with low, spreading fronds. On `slabs`, `cobbles`, `roadSlabs` and `wildCobbles`, `joints` keeps moss in the recesses. Set `moss` above zero. |
 | `litterBed` | Optional number or spatial function for pre-existing litter, from 0 to 1. Set `litter` above zero. The open floor default is zero except on forest surfaces. |
 | `litterMix` | Relative weights for needles, twigs, bark and leaves in that order. Default `[0.46, 0.14, 0.12, 0.28]`. Use `[1, 0, 0, 0]` for needles alone. |
 | `soil`, `sand`, `mud`, `puddles` | Relative washed sediment amounts and pooled surface film. |
@@ -190,7 +219,36 @@ Root and stone shading uses a local map over the combined outcrop bounds. For cl
 
 The fields are baked at construction. Rebuild to change deposition, wind or shelter. The existing wetness, wear and contact setters still update shading. They do not redistribute accumulated material. `surfaceAt().wet` estimates local moisture before fine grain, frost and snow. Puddles, thin ice and frost are shading effects. Moss, retained sediment and old snow also raise the mesh. Static snow adds up to 19 mm. It does not deform or bury existing lawn blades.
 
-`createSurfaceMaterial` accepts the weather fields and an optional `height(x,z)` for slope and depressions. Its optional `climate` map contains moisture, growth, retention and pool potential in channels 0 through 3. Its optional `deposit` map holds moss coverage, sediment coverage, litter retention and rise in metres. Call `map.sample(x,z,channel)` for bilinear interpolation or `map.get(x,z,channel)` for nearest sampling. The fine deposit map uses 8 mm samples up to 640 texels per axis. When mud exceeds 0.56 and wear is a function, the contact map uses 14 mm samples up to 1024 texels per axis to resolve tyre ribs. Only `createSurfaces` builds shoots, litter, cushions and outcrops. Instanced moss tips thin over the nearest metre beyond each tile. The coloured relief remains farther away.
+`createSurfaceMaterial` accepts the weather fields and an optional `height(x,z)` for slope and depressions. Its optional `climate` map contains moisture, growth, retention and pool potential in channels 0 through 3. Its optional `deposit` map holds moss coverage, sediment coverage, litter retention and rise in metres. Call `map.sample(x,z,channel)` for bilinear interpolation or `map.get(x,z,channel)` for nearest sampling. The fine deposit map uses 8 mm samples up to 640 texels per axis, or 1280 for living joints on the node entry. When mud exceeds 0.56 and wear is a function, the contact map uses 14 mm samples up to 1024 texels per axis to resolve tyre ribs. Only `createSurfaces` builds shoots, litter, cushions and outcrops.
+
+### Living moss
+
+Use `createSurfaces` from `groundsjs/nodes` with `WebGPURenderer`. The bed uses a single layer. Omitting `weather` gives `forestFloor` its default woodland climate, root network and litter. An explicit weather object replaces those defaults. For example, the following field keeps the trunk clear and favours the sheltered side of its base.
+
+```js
+import { createSurfaces } from 'groundsjs/nodes'
+
+const bed = createSurfaces({
+  layers: ['forestFloor'], size: [4, 4],
+  weather: {
+    growth: 'carpet', moss: 1, shade: .78, moisture: .65, wear: .08,
+    treeFoot: (x, z) => Math.hypot(x - .4, z + .2) - .18,
+    barkSites: [{ at: [.22, .12, -.2], normal: [-1, 0, 0], cover: 1, moisture: .8 }],
+    wind: [-.9, .4], seed: 371
+  }
+})
+```
+
+- `treeFoot(x, z)` returns signed distance in metres, negative inside the trunk. Supply the tree separately. Root and stone `outcrops` exclude shoots on exposed caps. A root shelters its lee. The wind vector also orients the fronds. Set `weather.litter` above zero to show the woodland needle layer between the roots. Use `weather.age(x, z)` to thin the moss where fresh litter has buried it.
+- With `forestFloor` and `growth: 'carpet'`, pass an optional array of `weather.barkSites` at construction. Each candidate has a local XYZ position `at` in metres, a nonzero outward XYZ `normal`, a placement probability `cover` and local `moisture`. Both fractions run from 0 to 1. The [oak example](../examples/moss-tree.js) samples triangles by area and uses the height above soil, slope, shelter and furrow depth to choose sites. The ground rejects buried points and shares the woodland shoot budget with the remaining tufts.
+- The default woodland uses a filtered deposit on its distant grid. `readField(bed.uniforms.gDeposit.value)` reads the active upload. The CPU height queries and the original float samples stay fixed across view changes.
+- `growth: 'joints'` with positive `moss` favours saw cuts and sheltered shoulders on `slabs` and `roadSlabs`. On `cobbles` and `wildCobbles` it follows local troughs and leaves the convex faces bare. The defaults for wild cobbles and road slabs select the short growth automatically. Compacted mud retains its own finish.
+- A single `wildCobbles` layer with living moss uses irregularly spaced stones. Relief, pigment and growth share their boundaries. On both cobble surfaces, high `weather.shade` and `weather.moisture` let short runners bridge the deeper gaps.
+- Use `wear(x, z)` to mark established traffic. An explicit `weather.wear` takes precedence for growth. Cobble cover thins from 0.25 wear and disappears at 0.68. Shoots leave extra space for their tips along a worn edge. The [two worn strips](../examples/moss-scene.js) stay clear when wetness changes.
+- `setWetness(0…1)` changes pigment and sheen across the baked moisture field. It keeps roots, litter and footing fixed. Call `update(camera, seconds)` before drawing after a camera or group change. The visible shoots and their shadows shrink into the filtered bed with distance.
+- High quality on WebGPU adds a close view through the leaves. Medium keeps the filtered canopy and reduces shoot ranks. Low keeps the raised surface and colour. The WebGL 2 backend omits compute relief, close tracing and individual shoot glints. Use `living: { moss: false }` to select the previous bed, or `weather: null` to disable deposits.
+
+The node types extend `GroundWeather` and `LivingGroundOptions`. `createSurfaceMaterial` can shade a supplied mesh using the same fields. It leaves geometry and scatter to the caller. Inspect `readField(ground.uniforms.gDeposit.value)` for the cover and rise, and `gWeather` for the local moisture. See the [capture protocol](NODES.md#living-moss).
 
 ### Planting hook
 

@@ -1,12 +1,16 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Modified to insert the native moss finish and shared shoot taper.
+// Bound wet leaf reflectance after the tissue and veins have been coloured.
 import { BufferAttribute, InstancedInterleavedBuffer, MeshStandardNodeMaterial, WebGPUCoordinateSystem } from 'three/webgpu'
 import * as T from 'three/tsl'
 import { ownMaterial, ownerOf } from '../ownership.js'
 import { preferSun } from '../lighting.js'
 import { readRecipe } from './recipe.js'
 import { stage } from './graph.js'
+import { mossFunctions, packMoss, shadeShoot, taperShoot } from './moss.js'
+import { shootState } from '../moss-shoots.js'
 
 // Both recipes declare a float. Three's GL fallback infers an integer shader
 // input for a raw byte but binds it with vertexAttribPointer, which fails at
@@ -46,6 +50,7 @@ const frames = new WeakMap()
 function collect(source) {
   const shader = { uniforms: {}, vertexShader: vertex, fragmentShader: fragment }
   source.onBeforeCompile(shader)
+  packMoss(shader.uniforms)
   // positionWorld already includes displacement, batching and instancing.
   // Never apply the instance matrix a second time to that position.
   let v = shader.vertexShader
@@ -79,6 +84,8 @@ function parse({ uniforms, v, f }, instanced, sun, single) {
   // WebGLProgram defines USE_INSTANCING only in the vertex prefix. The
   // weather fragment still applies its grain and rib highlights to shoots.
   const vs = readRecipe(v, instanced ? { ...defines, USE_INSTANCING: 1 } : defines)
+  if (uniforms.gMossBed) defines.NODE_MOSS = 1
+  if (uniforms.gMossWindow) defines.LITTER_ATLAS = 1
   const fs = readRecipe(f, defines)
   const body = fs.functions.get('main').body
   const marker = name => body.findIndex(s => s.op === 'execute' && s.target.name === name)
@@ -114,14 +121,15 @@ export function connections(vs, localGround = false) {
 
 // Shadow overrides in WebGPURenderer accept a position node after the
 // standard instance transform. Evaluate the shared caster in object space.
-export function casterPosition(source) {
+export function casterPosition(source, shoots) {
   const { v, uniforms } = collect(source)
   return T.Fn(builder => {
     const { object } = builder
     const matrix = object.isInstancedMesh ? instanceMatrix(object) : null
     const vs = readRecipe(v, matrix ? { USE_INSTANCING: 1 } : {})
+    const position = shoots ? taperShoot(shoots, matrix, T.positionGeometry) : T.positionGeometry
     const program = stage(vs, uniforms, {
-      ...connections(vs), transformed: T.positionGeometry.toVar(),
+      ...connections(vs), transformed: position.toVar(),
       normal: T.normalGeometry, instanceMatrix: matrix,
     }, { texture2D: (tex, uv) => tex.sample(uv).level(T.float(0)) })
     program.run()
@@ -141,11 +149,31 @@ function copyInputs(material) {
   return copy
 }
 
+// The tissue atlas shares a draw with bark and pebbles. Only pages 7–12
+// are leaf blades. Their material colour is the live water attenuation.
+function fallenLeaf(blade, roughness) {
+  T.If(blade.greaterThan(6.5).and(blade.lessThan(12.5)), () => {
+    // Roll the brightest veins towards the same limit as the membrane.
+    // One scale for all three channels preserves the stain and its hue.
+    const colour = T.diffuseColor.rgb
+    const peak = T.max(colour.r,T.max(colour.g,colour.b))
+    const water = T.materialColor.r
+    const ceiling = water.mul(.54)
+    const excess = T.max(0,peak.sub(water.mul(.33)))
+    T.diffuseColor.rgb.mulAssign(ceiling.div(T.max(.001,ceiling.add(excess))))
+    // A thin film follows the ribs. It narrows the dry highlight without
+    // giving the whole sheet the smooth reflection of open water.
+    roughness.assign(T.mix(roughness,.95,.35))
+  })
+}
+
 class GroundMaterial extends MeshStandardNodeMaterial {
   clone() {
     // Keep the factory uniforms (and the caller's original node inputs),
     // but give the copy its own stack, properties and disposal listener.
-    return nodeMaterial(ownerOf(this).clone(), copyInputs(this))
+    const owner = ownerOf(this), copy = owner.clone()
+    if (owner.shoots) shootState.set(copy, owner.shoots)
+    return nodeMaterial(copy, copyInputs(this))
   }
 
   customProgramCacheKey() {
@@ -154,10 +182,10 @@ class GroundMaterial extends MeshStandardNodeMaterial {
   }
 
   setup(builder) {
-    const { statements, recipes } = ownerOf(this)
+    const { statements, recipes, shoots } = ownerOf(this)
     const instanced = !!builder.object.isInstancedMesh
     let sun
-    const lights = (statements.f.includes('NUM_DIR_LIGHTS') || statements.f.includes('directionalLights[')) && builder.lightsNode?.getLights()
+    const lights = (shoots || statements.f.includes('NUM_DIR_LIGHTS') || statements.f.includes('directionalLights[')) && builder.lightsNode?.getLights()
     if (lights) for (const light of lights) if (preferSun(light, sun)) sun = light
     const single = sun && lights.every(light => light === sun || light.isAmbientLight || light.isHemisphereLight || light.isLightProbe)
     const key = Number(instanced) + (single ? 4 : sun ? 2 : 0)
@@ -165,16 +193,18 @@ class GroundMaterial extends MeshStandardNodeMaterial {
     const recipe = recipes.get(key)
     // Keep the ground and its details in the same camera-relative frame.
     builder.context.modelViewMatrix ??= T.highpModelViewMatrix
-    frames.set(builder, { ...recipe, sun, single, varyings: connections(recipe.vs, recipe.localGround) })
+    frames.set(builder, { ...recipe, sun, single, shoots, varyings: connections(recipe.vs, recipe.localGround) })
     super.setup(builder)
   }
 
   setupPosition(builder) {
-    const { vs, uniforms, varyings, matrix } = frames.get(builder)
+    const { vs, uniforms, varyings, matrix, shoots } = frames.get(builder)
+    const transform = matrix || shoots ? instanceMatrix(builder.object) : null
+    if (shoots) T.positionLocal.assign(taperShoot(shoots, transform, T.positionGeometry))
     const program = stage(vs, uniforms, {
       ...varyings, normal: T.normalGeometry, transformed: T.positionLocal,
       uv: builder.geometry.hasAttribute('uv') ? T.attribute('uv', 'vec2') : T.vec2(0),
-      instanceMatrix: matrix ? instanceMatrix(builder.object) : null,
+      instanceMatrix: transform,
       stoneState: builder.geometry.hasAttribute('stoneState') ? T.attribute('stoneState', 'vec2') : T.vec2(0),
     }, { texture2D: (tex, uv) => tex.sample(uv).level(T.float(0)) })
     program.run()
@@ -201,6 +231,9 @@ class GroundMaterial extends MeshStandardNodeMaterial {
     const zeroToOne = builder.renderer.coordinateSystem === WebGPUCoordinateSystem || builder.renderer.reversedDepthBuffer
     let colour = this.vertexColors && builder.geometry.hasAttribute('color') ? T.vertexColor().rgb : T.vec3(1)
     if (builder.object.instanceColor) colour = colour.mul(T.instanceColor)
+    const calls = {
+      groundDepth: clip => zeroToOne ? clip.z.div(clip.w) : clip.z.div(clip.w).mul(0.5).add(0.5),
+    }
     const program = stage(fs, uniforms, {
       ...varyings,
       directionalLights: frame.single ? { element: () => ({ direction: T.lightTargetDirection(frame.sun) }) } : null,
@@ -209,10 +242,12 @@ class GroundMaterial extends MeshStandardNodeMaterial {
       vViewPosition: T.positionView.negate(), vColor: colour,
       roughnessFactor: this.roughnessNode, metalnessFactor: this.metalnessNode,
       gl_FragDepth: depth, gl_FragCoord: T.vec4(T.screenCoordinate, T.depth, 1),
-    }, {
-      groundDepth: clip => zeroToOne ? clip.z.div(clip.w) : clip.z.div(clip.w).mul(0.5).add(0.5),
-    }, builder.renderer.backend.isWebGLBackend)
+    }, calls, builder.renderer.backend.isWebGLBackend)
+    if (uniforms.gMossBed) Object.assign(calls, mossFunctions(program.scope, uniforms, builder, frame.sun))
     program.run(surface)
+    if (uniforms.litterTissue) fallenLeaf(varyings.vBlade,this.roughnessNode)
+    if (frame.shoots)
+      frame.fresh = shadeShoot(frame.shoots, T.diffuseColor, this.roughnessNode, builder.renderer.backend.isWebGPUBackend)
     if (depth) T.depth.assign(depth).toStack()
     if (Object.hasOwn(program.scope, 'normal')) this.normalNode.assign(program.scope.normal)
     frame.fragment = program
@@ -224,7 +259,7 @@ class GroundMaterial extends MeshStandardNodeMaterial {
 
   setupLightingModel(builder) {
     const model = super.setupLightingModel(builder)
-    const { fragment, lights, reflection, sun } = frames.get(builder)
+    const { fragment, lights, reflection, sun, single, fresh } = frames.get(builder)
     const start = model.start.bind(model)
     model.start = context => {
       start(context)
@@ -237,6 +272,12 @@ class GroundMaterial extends MeshStandardNodeMaterial {
       }
       fragment.scope.reflectedLight = context.context.reflectedLight
       fragment.run(lights)
+      if (fresh && single) {
+        const light = fragment.scope.directionalLights.element()
+        const back = T.max(0,T.dot(this.normalNode,light.direction).negate())
+        context.context.reflectedLight.indirectDiffuse.addAssign(
+          T.diffuseColor.rgb.mul(T.vec3(.17,.21,.067)).mul(light.color).mul(back).mul(fresh))
+      }
       if (reflection) reflection.assign(context.context.reflectedLight.indirectSpecular)
     }
     return model
@@ -288,9 +329,11 @@ export function nodeMaterial(source, host, borrowed = false) {
   const statements = collect(source)
   const material = host ?? new GroundMaterial().copy(source)
   const owner = ownMaterial(source)
+  const shoots = shootState.get(source)
+  if (shoots) material.castShadowPositionNode = casterPosition(source, shoots)
   owner.bind(material, borrowed, inputs)
   Object.assign(owner, {
-    node: material, statements, recipes: new Map(), refresh: () => refresh(material),
+    node: material, statements, shoots, recipes: new Map(), refresh: () => refresh(material),
     normal: material.normalNode, roughness: material.roughnessNode, metalness: material.metalnessNode,
     caster: material.castShadowPositionNode,
   })

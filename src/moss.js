@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 // Modified to combine crustose colonies and joint growth on field panels.
+// Modified to share the folded feather geometry with the node moss bed.
 import { BufferGeometry, Float32BufferAttribute, InstancedMesh, Matrix4, Color } from 'three'
 import { hash4 } from './hash.js'
 import { clamp, smooth, swellNoise } from './surfaces/base.js'
@@ -115,7 +116,7 @@ export function mossRise(mode, moss, tuft, grit, washed) {
 
 // A creeping shoot arches over the duff. Paired blades get shorter
 // towards the growing tip, with the older leaves folded down.
-function featherShoot() {
+export function featherShoot() {
   const pos = [], rgb = [], indices = []
   for (let i=0; i<10; i++) {
     const t=i/10, x=.037*t, y=.026*t-.015*t*t
