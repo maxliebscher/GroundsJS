@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Updated the controls and parked the render loop while the view is still.
 import * as T from 'three'
-import { onDemand } from './frames.js'
+import { onDemand, redrawOnRestore } from './frames.js'
 import { bedFragments } from './depth-breakout.js'
 import { followSun } from './depth-shadow.js'
 import { stems } from './depth-stems.js'
@@ -141,6 +141,7 @@ const select=document.querySelector('#ground'), view=document.querySelector('#vi
 const button=document.querySelector('button'), rain=document.querySelector('input'), stats=document.querySelector('output')
 let yaw=0,pitch=0,altitude=1.7
 const requestDraw=onDemand(frame)
+redrawOnRestore(renderer,()=>{dirtyShadow=true;requestDraw()})
 function fixed(){
   dirtyShadow=true
   requestDraw()

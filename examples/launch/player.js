@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {soundtrack} from './sound.js'
 import {loadTextures} from '../../src/textures.js'
+import {redrawOnRestore} from '../frames.js'
 import {stage} from './stage.js'
 import {drive} from './drive.js'
 import {loadType,titles} from './titles.js'
@@ -195,6 +196,7 @@ document.addEventListener('visibilitychange',()=>{
   if(!document.hidden) wake()
 })
 window.addEventListener('resize',resize)
+redrawOnRestore(view.renderer,()=>{view.restore();if(state) paint(state)})
 film.draw=(name,frame,count)=>{
   running=false
   if(live) setMode(null)

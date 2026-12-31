@@ -5,7 +5,7 @@
 // Added prebuilt thumbnail loading with live-render fallback.
 import { daylight } from './daylight.js'
 import { studies } from './edges.js'
-import { onDemand } from './frames.js'
+import { onDemand, redrawOnRestore } from './frames.js'
 import thumbnailManifest from './library-thumbnails/manifest.js'
 import { applyPrebuiltThumbnails, nextPreviewCard, thumbnailSlug } from './library-thumbnails.js'
 import * as T from 'three'
@@ -83,6 +83,7 @@ function prepareViewer() {
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = T.PCFShadowMap
     scene.environment = daylight()
+    redrawOnRestore(renderer, () => requestMove())
   })
 }
 const scene = new T.Scene(),

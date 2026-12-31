@@ -276,6 +276,13 @@ export function cache(ground,n,map,state,details) {
   })
   let renderer, level, pixels, wear, wet
   function invalidate(){ for(let i=0;i<3;i++) levels[i].x=Infinity }
+  // A restored context returns empty targets, so their pages are stale.
+  let canvas
+  function watch(next){
+    canvas?.removeEventListener?.('webglcontextrestored',invalidate)
+    canvas=next
+    canvas?.addEventListener?.('webglcontextrestored',invalidate)
+  }
   function draw(u,v,w,h,x,y){
     const left=Math.max(u,level.left-x), bottom=Math.max(v,level.bottom-y)
     w=Math.min(u+w,level.right-x)-left
@@ -325,6 +332,7 @@ export function cache(ground,n,map,state,details) {
       wet=u.gWet.value
       // Each renderer holds its own copy of the targets, so pages drawn elsewhere are blank here.
       if(renderer && renderer!==r) invalidate()
+      if(renderer!==r) watch(r.domElement)
       renderer=r
       pixels=0
       r.autoClear=false
@@ -347,6 +355,7 @@ export function cache(ground,n,map,state,details) {
       return pixels
     },
     dispose(){
+      watch()
       empty?.dispose()
       contacts?.dispose()
       quad.geometry.dispose()

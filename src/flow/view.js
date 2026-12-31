@@ -121,7 +121,24 @@ export function createFlowView(f, renderer, options = f.resolution) {
     }),
   )
   surfacePass.frustumCulled = false
-  let rendered = -1
+  let rendered = -1, stale = false, lastInput, lastFaces
+  // A restored context returns empty targets. The last solver inputs are still
+  // on the CPU; the fine grid restarts from the coarse liquid they describe.
+  const restored = () => { stale = true }
+  renderer.domElement?.addEventListener?.('webglcontextrestored', restored)
+  function recover() {
+    stale = false
+    rendered = -1
+    if (!lastInput) return
+    if (fine) {
+      // Seed the fine grid from the liquid as it is now, not as it began.
+      state.image.data = lastInput
+      state.needsUpdate = true
+      fine.reset()
+      output = target
+    }
+    solve(lastInput, lastFaces)
+  }
   // Keep the PCF sample pattern stationary. Per-pixel rotations in the
   // stock shadow chunk otherwise show up as a screen-door on wet slopes.
   const shadowFilter = T.ShaderChunk.shadowmap_pars_fragment.replaceAll(
@@ -178,6 +195,7 @@ export function createFlowView(f, renderer, options = f.resolution) {
   group.add(clasts)
   function update() {
     light.orient()
+    if (stale) recover()
     if (rendered !== f.stats.ticks) {
       rendered = f.stats.ticks
       uniforms.elapsed.value = rendered / 60
@@ -256,6 +274,8 @@ export function createFlowView(f, renderer, options = f.resolution) {
     }
   }
   function solve(input, faces) {
+    lastInput = input
+    lastFaces = faces
     if (faces && (!fine || output === target)) {
       pass.material.uniforms.channel.value = true
       discharge.image.data = faces
@@ -289,6 +309,7 @@ export function createFlowView(f, renderer, options = f.resolution) {
   update()
   function dispose() {
     unbind()
+    renderer.domElement?.removeEventListener?.('webglcontextrestored', restored)
     group.removeFromParent()
     for (const m of [...parts, clasts, mesh, pass]) {
       m.geometry.dispose()
