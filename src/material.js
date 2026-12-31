@@ -426,7 +426,7 @@ export function coverMap(cover, size, centre, uniforms, owner) {
     return null
   }
   checkCover(cover)
-  const { colour, near, far } = cover,
+  const { near, far } = cover,
     out = [0, 0, 0, 0]
 
   const { texture } = fieldMap(
@@ -434,7 +434,7 @@ export function coverMap(cover, size, centre, uniforms, owner) {
     centre,
     (x, z) => {
       out.fill(0)
-      colour(x, z, out)
+      cover.colour(x, z, out)
       return out
     },
     0.06, 1024, HalfFloatType,

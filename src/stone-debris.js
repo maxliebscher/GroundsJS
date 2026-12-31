@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { BufferGeometry, Float32BufferAttribute, DoubleSide, Mesh, Color, Vector3, DodecahedronGeometry, InstancedMesh, Matrix4, MeshStandardMaterial } from 'three'
 import { hash4 } from './hash.js'
+import { ownerOf } from './ownership.js'
 import { swellNoise } from './surfaces/base.js'
 
 // Trapped chips are small enough to leave the underlying footing unchanged.
@@ -108,12 +109,10 @@ export function windrows(ground, bed, w,h, mode) {
     const leaves=new Mesh(geo,new MeshStandardMaterial({vertexColors:true,side:DoubleSide,roughness:.72}))
     leaves.castShadow=leaves.receiveShadow=true
     ground.group.add(leaves)
-    const dispose=ground.dispose
-    ground.dispose=()=>{
+    ownerOf(ground.mesh.material).onRelease(()=>{
       geo.dispose()
       leaves.material.dispose()
-      dispose()
-    }
+    })
   }
   chips.count=used
   chips.castShadow=chips.receiveShadow=true

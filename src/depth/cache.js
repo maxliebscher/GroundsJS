@@ -323,6 +323,8 @@ export function cache(ground,n,map,state,details) {
       if(wear!==u.gWearAll.value || ((dynamicWet || (wetLayer && !deferredWet)) && wet!==u.gWet.value)) invalidate()
       wear=u.gWearAll.value
       wet=u.gWet.value
+      // Each renderer holds its own copy of the targets, so pages drawn elsewhere are blank here.
+      if(renderer && renderer!==r) invalidate()
       renderer=r
       pixels=0
       r.autoClear=false

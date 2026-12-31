@@ -426,6 +426,8 @@ export function createStoneField({ pattern = 'fan', size = [10, 10], quality = '
   const seamPatches=[]
   const parts = []
   const bedHeight = ground.at
+  // Kerbs and flags keep their own levels above a supplied height field.
+  const base = (x, z) => options.grounds?.at(x, z) ?? 0
   const drainY = grate ? bedHeight(-0.98 + bend(-0.7), -0.7) + 0.0125 : null
   const indexStone = stoneFooting(ground, parts, w, h, drainY)
 
@@ -532,7 +534,7 @@ export function createStoneField({ pattern = 'fan', size = [10, 10], quality = '
     const verge = framed && flag && Math.abs(x)>4.55
     const inner = framed && flag && !verge
     const raised=flag && (yellow || (walk && Math.abs(x)>4))
-    let floor = raised ? .096 : verge ? kerbHeight(z) : bedHeight(x, z)
+    let floor = raised ? .096 + base(x, z) : verge ? kerbHeight(z) + base(x, z) : bedHeight(x, z)
     // A broad flag rests on the highest bearing point along its rim.
     if (walk && flag && !raised) {
       for (const [u,v] of poly) floor=Math.max(floor,bedHeight(u,v))
@@ -612,7 +614,7 @@ export function createStoneField({ pattern = 'fan', size = [10, 10], quality = '
         normals[count+2] -= Math.round(124*slopeZ)
       }
       pos[count] = u
-      pos[count + 1] = y + dy + (inner ? bedHeight(u,v)-floor : slopeX*dx) + (inner ? 0 : verge ? kerbHeight(v)-floor : slopeZ*dz) + (tx - 0.5) * (flag || crazy ? 0.009 : 0.06) * (u - x) + (tz - 0.5) * (flag || crazy ?
+      pos[count + 1] = y + dy + (inner ? bedHeight(u,v)-floor : slopeX*dx) + (inner ? 0 : verge ? kerbHeight(v)+base(u,v)-floor : slopeZ*dz + (raised ? base(u,v)-base(x,z) : 0)) + (tx - 0.5) * (flag || crazy ? 0.009 : 0.06) * (u - x) + (tz - 0.5) * (flag || crazy ?
         0.009 : 0.06) * (v - z)
       pos[count + 2] = v
       if (framed) wearMask[count / 3] = 255 * polish * (1-out)
@@ -736,9 +738,19 @@ export function createStoneField({ pattern = 'fan', size = [10, 10], quality = '
     carriageway(w+.34,h,1.42,lay,flush)
   }
   flush()
+  const stoneCount = ground.group.children.length
   const growth=seamPatches.map(patch=>seamGrowth(ground,bedHeight,patch))
   const chips = framed && quality === "high" ? windrows(ground,bedHeight,w,h) : river && quality === 'high' ? trappedChips(ground, bedHeight, w, h, pattern === 'lanes', rut) : null
   const litter=(yellow || pattern==='lanes') && quality==='high' ? windrows(ground,bedHeight,w,h,pattern) : null
+  // The stones keep their cut. Growth and loose detail follow later quality changes.
+  const detail = ground.group.children.slice(stoneCount)
+  if (detail.length) {
+    const setQuality = ground.setQuality
+    ground.setQuality = name => {
+      setQuality(name)
+      for (const mesh of detail) mesh.visible = name === 'high'
+    }
+  }
   let drain
   if (grate) {
     const metal = createPavingMaterial({ vertexColors: false, color: 0x938579, roughness: 0.53, metalness: 0.36,

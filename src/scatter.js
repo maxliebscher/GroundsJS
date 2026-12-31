@@ -41,7 +41,9 @@ export function createStones({ at, path, loose, centre, size, wetness }) {
   for (let j = Math.floor((centre[1] - size[1] / 2) / CELL); j <= (centre[1] + size[1] / 2) / CELL; j++)
     for (let i = Math.floor((centre[0] - size[0] / 2) / CELL); i <= (centre[0] + size[0] / 2) / CELL; i++) {
       const s = stone(i, j, loose((i + 0.5) * CELL, (j + 0.5) * CELL))
-      if (s[2] && path(s[0], s[1])) list.push(s)
+      // Cells straddle the rim. Keep bodies over the ground.
+      if (s[2] && Math.abs(s[0] - centre[0]) <= size[0] / 2 && Math.abs(s[1] - centre[1]) <= size[1] / 2 && path(s[0], s[1]))
+        list.push(s)
     }
   // Finish host callbacks before allocating the batch's GPU resources.
   for (const point of list) point[4] = at(point[0], point[1])
