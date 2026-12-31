@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 // Limit interactive frames and leave the GPU idle when stopped.
-import { onDemand } from '../frames.js'
+import { onDemand, redrawOnRestore } from '../frames.js'
 import { compareDepth } from './compare.js'
 import { banks } from './banks.js'
 import { axis, populate, bank, gully } from './gully.js'
@@ -282,5 +282,5 @@ XZ (${d.nearestX.toFixed(2)}, ${d.nearestZ.toFixed(2)}) m`
   else if (running) request()
 }
 const request = bench ? () => {} : onDemand(frame)
-renderer.domElement.addEventListener('webglcontextrestored', request)
+redrawOnRestore(renderer, request)
 frame(last)

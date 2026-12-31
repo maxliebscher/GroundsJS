@@ -142,11 +142,14 @@ export function fineChannel(f, side, state, forcing, coarseFlux, params, rendere
     uniforms.first.value = false
     return depth[current]
   }
+  function reset() {
+    uniforms.first.value = true
+  }
   function dispose() {
     geo.dispose()
     rates.dispose()
     for (const mesh of [a, b, c]) mesh.material.dispose()
     for (const t of [...depth, predicted, momentum]) t.dispose()
   }
-  return { step, dispose }
+  return { step, reset, dispose }
 }

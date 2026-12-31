@@ -9,6 +9,7 @@ import { cultivated, furrow, cutGrass } from './ways-rows.js'
 import { horizon, shafts, valleyMist } from './ways-sky.js'
 import { meshHeight } from './ways-footing.js'
 import * as T from 'three'
+import { redrawOnRestore } from './frames.js'
 import { createWays } from '../src/ways.js'
 import { createGrounds } from '../src/height.js'
 import { createSurfaces } from '../src/surfaces.js'
@@ -216,6 +217,7 @@ function resize(){
 resize()
 addEventListener('resize',resize)
 let last = 0
+redrawOnRestore(renderer,()=>{dirty = true})
 renderer.setAnimationLoop(time=>{
   if(time-last<1000/(keys.size || dirty ? 60 : 30)-.5) return
   const dt = Math.min(.05,(time-last)/1000)

@@ -38,6 +38,7 @@ import {
 } from '../src/surfaces/earth-beds.js'
 import { smooth, swellNoise as noise } from '../src/surfaces/base.js'
 import * as T from 'three'
+import { redrawOnRestore } from './frames.js'
 import { createGrounds, createSurfaces, getSurface } from '../src/index.js'
 import { earth, bankSkin } from '../src/surfaces/earth.js'
 
@@ -552,4 +553,5 @@ function draw() {
   renderer.render(scene, camera)
 }
 addEventListener('resize', draw)
+redrawOnRestore(renderer, draw)
 draw()

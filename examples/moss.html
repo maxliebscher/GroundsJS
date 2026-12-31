@@ -20,6 +20,7 @@
 <link rel="modulepreload" href="../src/material.js">
 <script type="module">
 import * as T from 'three'
+import { redrawOnRestore } from './frames.js'
 import { stepEdges, nose, staircase, cheek } from './moss-steps.js'
 import { fringe, crowns } from './moss-fringe.js'
 import { scree, talus } from './moss-rock.js'
@@ -506,5 +507,6 @@ function draw(){
   renderer.render(scene,camera)
 }
 addEventListener('resize',draw)
+redrawOnRestore(renderer,draw)
 draw()
 </script>

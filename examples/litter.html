@@ -15,7 +15,7 @@
 <script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js"}}</script>
 <script type="module">
 import * as T from 'three'
-import {onDemand} from './frames.js'
+import {onDemand,redrawOnRestore} from './frames.js'
 import {mergeGeometries} from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js'
 import {createLitter} from '../src/litter/index.js'
 import {leafPrints} from './litter-prints.js'
@@ -471,6 +471,7 @@ const resize=onDemand(()=>{
   draw()
 })
 addEventListener('resize',resize)
+redrawOnRestore(renderer,resize)
 draw()
 performance.mark('litter-submit')
 document.title='ready'

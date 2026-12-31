@@ -4,7 +4,7 @@
 // Updated the street study with a return link and a capped render size.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { onDemand } from './frames.js'
+import { onDemand, redrawOnRestore } from './frames.js'
 import { createPaving, createPavingMaterial } from '../src/paving.js'
 
 // A bent street with a worn crown, a channel, a kerb that drops at a driveway and a slab pavement.
@@ -41,6 +41,7 @@ if (near) { camera.position.set(7.6, 0.9, 3.4); controls.target.set(4, 0, -0.4) 
 controls.update()
 const draw = () => { for (const layer of layers) layer.update(camera); renderer.render(scene, camera) }
 const request = onDemand(draw)
+redrawOnRestore(renderer, request)
 controls.addEventListener('change', request)
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); request() })
 draw(); document.documentElement.dataset.ready = 'yes'
