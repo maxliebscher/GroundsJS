@@ -464,3 +464,19 @@ test('contact projection and blur preserve the XZ orientation on both readback p
     mesh.dispose()
   }
 })
+
+test('contact readback accepts rows padded to 256 bytes except the last', async () => {
+  const mesh = new InstancedMesh(new BoxGeometry(), new MeshStandardMaterial(), 1)
+  const renderer = rendererFor('webgpu')
+  renderer.render = () => {}
+  renderer.readRenderTargetPixelsAsync = async (rt, x, y, w, h) => {
+    const data = new Uint8Array((h - 1) * 256 + w * 4)
+    data[2 * 256 + 4] = 255
+    return data
+  }
+  const baked = await nodes.bakeContacts(renderer, [mesh], { size: [1, 1], texel: 0.25 })
+  assert.equal(baked.shade(-0.125, 0.125), 1)
+  mesh.geometry.dispose()
+  mesh.material.dispose()
+  mesh.dispose()
+})

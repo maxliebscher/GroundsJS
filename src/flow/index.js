@@ -83,13 +83,12 @@ export function createFlow({
     return sample(ground, x, z, true)
   }
   function surfaceAt(x, z, out = {}) {
+    // Start afresh, since a reused result may still hold the previous mud sample.
+    out.grip = 0.54
+    out.resistance = 0.76
+    out.wet = 0
     if (baseSample) baseSample(x, z, out)
-    else {
-      out.material = out.kind = out.name = 'mud'
-      out.grip = 0.54
-      out.resistance = 0.76
-      out.wet = 0
-    }
+    else out.material = out.kind = out.name = 'mud'
     const inside = Math.max(Math.abs(x), Math.abs(z)) <= half
     const h = inside ? sample(depth, x, z) : 0,
       w = inside ? sample(wet, x, z) : 0
@@ -171,6 +170,10 @@ export function createFlow({
     step,
     bindPass(pass) {
       solve = pass
+      // A replaced view must not take the current solver with it.
+      return () => {
+        if (solve === pass) solve = undefined
+      }
     },
   }
   const pool = debrisPool(api, capacity, onImpact, onImmersion)

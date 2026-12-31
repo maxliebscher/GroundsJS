@@ -14,6 +14,8 @@ export function catchRain(ground, bed, w, h, levels, quality) {
   const n=quality==='high' ? 96 : 48
   const samples=new Uint8Array(n*n*hollows.length)
   const relief=new DataTexture(samples,n,n*hollows.length,RedFormat)
+  // The atlas spans 0.1 m above and below each hollow, at any ground height.
+  const floors=new Float32Array(hollows.length)
   relief.minFilter=relief.magFilter=LinearFilter
   relief.needsUpdate=true
   const material=new MeshStandardMaterial({
@@ -25,14 +27,16 @@ export function catchRain(ground, bed, w, h, levels, quality) {
     shader.uniforms.bankHeight={value:relief}
     shader.uniforms.poolBounds={value:levels.subarray(0,hollows.length*4)}
     shader.uniforms.waterline={value:levels.subarray(hollows.length*4)}
+    shader.uniforms.poolFloor={value:floors}
     const varyings='varying vec2 poolPoint; varying vec4 poolUV; varying vec2 poolSlope;'
     shader.vertexShader=varyings+`attribute float poolIndex;
-      uniform vec4 poolBounds[${hollows.length}]; uniform float waterline[${hollows.length}];\n`+shader.vertexShader.replace(
+      uniform vec4 poolBounds[${hollows.length}]; uniform float waterline[${hollows.length}];
+      uniform float poolFloor[${hollows.length}];\n`+shader.vertexShader.replace(
       '#include <begin_vertex>',`#include <begin_vertex>
       vec4 basin=poolBounds[int(poolIndex)];
       vec2 radii=vec2(basin.w,basin.w/basin.z);
       poolPoint=basin.xy+position.xz*radii;
-      poolUV=vec4(position.xz*.5+.5,poolIndex,waterline[int(poolIndex)]);
+      poolUV=vec4(position.xz*.5+.5,poolIndex,waterline[int(poolIndex)]-poolFloor[int(poolIndex)]);
       poolSlope=.5/radii;`)
     shader.fragmentShader=varyings+'uniform sampler2D bankHeight; uniform mat4 modelViewMatrix;\n'+shader.fragmentShader
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -100,8 +104,9 @@ export function catchRain(ground, bed, w, h, levels, quality) {
       const u=(i+.5)*2/n-1, v=(j+.5)*2/n-1
       if (u*u+v*v>1) continue
       const y=ground.at(x+rx*u,z+rz*v)
-      samples[pools.length*n*n+j*n+i]=Math.min(255,Math.max(0,(y+.1)*1275))
+      samples[pools.length*n*n+j*n+i]=Math.min(255,Math.max(0,(y-floor+.1)*1275))
     }
+    floors[pools.length]=floor
     pools.push({mesh,floor,lip:lip-.003,index})
   }
   const {setWetness,surfaceAt}=ground

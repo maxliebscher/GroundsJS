@@ -54,7 +54,8 @@ export async function bakeContacts(renderer, objects, options) {
       // The copy is enqueued before the targets are released. Readback on
       // the GL backend exposes native (bottom-first) rows.
       readback = renderer.readRenderTargetPixelsAsync(target, x, y, width, height).then(data => {
-        const stride = data.length / height
+        // Three r185 pads every row but the last to 256 bytes, later releases return tight rows.
+        const stride = data.length === width * height * 4 ? width * 4 : Math.ceil(width / 64) * 256
         for (let j = 0; j < height; j++) {
           const row = renderer.backend.isWebGLBackend ? height - 1 - j : j
           destination.set(data.subarray(row * stride, row * stride + width * 4), j * width * 4)

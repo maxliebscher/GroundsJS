@@ -36,6 +36,8 @@ export function buildMesh({ size: [w, d], centre: [cx, cz], cell, grounds, lawn,
     const ids = poly.map(v => put(v, kind, lift(v)))
     for (let i = 2; i < ids.length; i++) index.push(ids[0], ids[i - 1], ids[i])
   }
+  // Where a bed lifts the soil, the wall below its edge rises with it.
+  const sod = v => LAWN_HEIGHT + rise(v)
   const wall = (cut, k, sign, kind, top, bottom, field) => {
     if (cut.length !== 2) return
     let [a, b] = cut
@@ -43,8 +45,16 @@ export function buildMesh({ size: [w, d], centre: [cx, cz], cell, grounds, lawn,
     let gx = (field(mx + e, mz) - field(mx - e, mz)) * sign, gz = (field(mx, mz + e) - field(mx, mz - e)) * sign
     const l = Math.hypot(gx, gz) || 1, n = [gx / l, 0, gz / l]
     if ((b[0] - a[0]) * n[2] - (b[1] - a[1]) * n[0] < 0) [a, b] = [b, a]
-    const green = +(top === LAWN_HEIGHT), i = put(a, kind, top, n, green), j = put(b, kind, top, n, green), p = put(a, kind, bottom, n, 0), q = put(b, kind, bottom, n, 0)
-    index.push(i, p, j, j, p, q)
+    const green = +(typeof top === 'function'), high = green ? top : () => top
+    const strip = (a, b) => {
+      const i = put(a, kind, high(a), n, green), j = put(b, kind, high(b), n, green), p = put(a, kind, bottom, n, 0), q = put(b, kind, bottom, n, 0)
+      index.push(i, p, j, j, p, q)
+    }
+    // Break the wall where the bed outline crosses it, like the soil above.
+    if (green && a[3] < 0 !== b[3] < 0) {
+      const t = a[3] / (a[3] - b[3]), m = a.map((v, n) => v + (b[n] - v) * t)
+      m[3] = 0; strip(a, m); strip(m, b)
+    } else strip(a, b)
   }
   const shared = new Map(), corner = (i, j) => { const x = cx - w / 2 + w * i / nx, z = cz - d / 2 + d * j / nz; return [x, z, L(x, z), B(x, z), H(x, z)] }
   let row = Array.from({ length: nx + 1 }, (_, i) => corner(i, 0))
@@ -62,13 +72,13 @@ export function buildMesh({ size: [w, d], centre: [cx, cz], cell, grounds, lawn,
       for (const t of [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]) {
         const [, solid, rim] = split(t, 4)
         const inLawn = L((t[0][0] + t[1][0] + t[2][0]) / 3, (t[0][1] + t[1][1] + t[2][1]) / 3) < 0
-        wall(rim, 4, -1, 2, inLawn ? LAWN_HEIGHT : 0, -holeDepth, H)
+        wall(rim, 4, -1, 2, inLawn ? sod : 0, -holeDepth, H)
         if (solid.length < 3) continue
         const [green, path, edge] = split(solid, 2)
-        face(path, 0, () => 0); wall(edge, 2, 1, 2, LAWN_HEIGHT, 0, L)
+        face(path, 0, () => 0); wall(edge, 2, 1, 2, sod, 0, L)
         if (green.length < 3) continue
         const [soil, turf] = split(green, 3)
-        face(turf, 1, () => LAWN_HEIGHT); face(soil, 3, v => LAWN_HEIGHT + rise(v))
+        face(turf, 1, () => LAWN_HEIGHT); face(soil, 3, sod)
       }
     }
     row = next

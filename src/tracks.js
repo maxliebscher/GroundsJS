@@ -97,7 +97,7 @@ void tracks(inout Surface s){ if (gTr.z < .004) return; float mid = 1. - smooths
   // Streaks wander, break off and are ground up again by hooves and feet
   vec3 w = gStreak(vec2(.11, .13)), u = gTex(gWp.xz*.31, .31), v = gTex(gWp.xz*3.7, 3.7); float keep = smoothstep(.36, .62, u.g*.6 + w.b*.4); gTr.x += (w.r - .5)*.22 + (v.b - .5)*.02;
   vec3 a = gStreak(vec2(.62, .07)), b = gStreak(vec2(1.9, .10)), c = gStreak(vec2(5.3, .24)), d = gStreak(vec2(14., .9));
-  float lane = exp(-pow((abs(gTr.x) - gTr.w)/.24, 2.)), press = clamp(lane*(.30 + .7*smoothstep(.35, .6, a.r)) + smoothstep(.52, .72, b.r)*.55*keep, 0., 1.)*gTr.z;
+  float side = (abs(gTr.x) - gTr.w)/.24, lane = exp(-side*side), press = clamp(lane*(.30 + .7*smoothstep(.35, .6, a.r)) + smoothstep(.52, .72, b.r)*.55*keep, 0., 1.)*gTr.z;
   float tone = (b.g - .5)*.26 + ((c.r - .5)*.30*mid + (d.r - .5)*.22*near)*keep + (a.g - .5)*.22 + (v.r - .5)*.22*mid;
   s.colour *= (1. + tone*gTr.z)*(1. - .16*press); s.slope = s.slope*(1. - .40*press) + gTrTo*((c.g - .5)*.30*mid + (d.g - .5)*.22*near)*keep*gTr.z; s.rough = mix(s.rough, .84, press*.6); }
 #endif

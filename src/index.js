@@ -15,7 +15,8 @@ export { loadTextures } from './textures.js'
 export { QUALITY } from './quality.js'
 export { ellipse, polygon, corridor, union } from './shapes.js'
 /** Turns a signed distance into a layer mask with a soft edge in metres. */
-export const maskOf = (shape, soft = 0.3) => (x, z) => Math.max(0, Math.min(1, 0.5 - shape(x, z) / soft))
+export const maskOf = (shape, soft = 0.3) => (x, z) =>
+  soft === 0 ? +(shape(x, z) < 0) : Math.max(0, Math.min(1, 0.5 - shape(x, z) / soft))
 export { createDeformation, createReactiveGround } from './reactive/index.js'
 export { transition } from './transition.js'
 export { createSnowSurface } from './snow/surface.js'

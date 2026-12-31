@@ -95,24 +95,29 @@ export function groundLighting(group, uniforms, mode, direction, direct, ambient
   function irradiance(light) {
     return colour.copy(light.color).multiplyScalar(light.intensity / Math.PI)
   }
+  let key, found, view
+  // One visitor for every draw, so that rendering does not allocate.
+  function visit(light) {
+    if (!light.isLight || (view && !light.layers.test(view.layers))) return
+    if (light.isAmbientLight) {
+      if (!manualSky) skylight.add(irradiance(light))
+    } else if (preferSun(light, key)) {
+      if (key && fills.length < limit) fills.push(key)
+      key = light
+    } else if (light.isDirectionalLight || light.isHemisphereLight || light.isPointLight || light.isSpotLight) {
+      if (fills.length < limit) fills.push(light)
+    } else return
+    found = true
+  }
   function prepare(renderer, scene, camera) {
     orient()
     if (!automatic || !scene) return
     fills.length = 0
-    let key, found = false
+    key = undefined
+    found = false
+    view = camera
     if (!manualSky) skylight.setRGB(0, 0, 0)
-    scene.traverseVisible(light => {
-      if (!light.isLight || (camera && !light.layers.test(camera.layers))) return
-      if (light.isAmbientLight) {
-        if (!manualSky) skylight.add(irradiance(light))
-      } else if (preferSun(light, key)) {
-        if (key && fills.length < limit) fills.push(key)
-        key = light
-      } else if (light.isDirectionalLight || light.isHemisphereLight || light.isPointLight || light.isSpotLight) {
-        if (fills.length < limit) fills.push(light)
-      } else return
-      found = true
-    })
+    scene.traverseVisible(visit)
     uniforms.sceneActive.value = found
     uniforms.lightCount.value = manualSky ? 0 : fills.length
     if (!found) {

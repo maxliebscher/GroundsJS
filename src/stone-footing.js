@@ -13,7 +13,14 @@ export function stoneFooting(ground, parts, w, h, drainY) {
 
   function top(x, z, y, hit) {
     if (y === null) return null
-    if (drainY !== null && Math.abs(z + 0.7) < 0.26 && Math.abs(x + 0.98 - 0.34 * Math.sin(z * 0.62)) < 0.21) return drainY
+    if (drainY !== null && Math.abs(z + 0.7) < 0.26 && Math.abs(x + 0.98 - 0.34 * Math.sin(z * 0.62)) < 0.21) {
+      // The grate is level, unlike the bedding below it.
+      if (hit) {
+        hit.normal[0] = hit.normal[2] = 0
+        hit.normal[1] = 1
+      }
+      return drainY
+    }
     const u = col(x),
       v = row(z)
     for (let i = Math.max(0, u - 1); i <= Math.min(columns - 1, u + 1); i++) {

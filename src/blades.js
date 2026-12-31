@@ -186,13 +186,12 @@ export function createBlades({ at, normal, turf, centre, size, uniforms, range, 
             )
           }
         }
-      if (fields.size > 900)
+      // Only meshes count. Empty fields stay recorded, so they are not built again.
+      if (group.children.length > 900)
         for (const [k, m] of fields)
-          if (!m?.visible) {
-            if (m) {
-              group.remove(m)
-              m.geometry.dispose()
-            }
+          if (m && !m.visible) {
+            group.remove(m)
+            m.geometry.dispose()
             fields.delete(k)
           }
     },

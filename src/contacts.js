@@ -8,7 +8,7 @@ const REACH = 0.16
 export function contactField(list) {
   const read = list.map(c => {
     if (typeof c === 'function') return (x, z) => Math.exp(-((Math.max(0, c(x, z)) / REACH) ** 2))
-    if (typeof c?.shade === 'function') return c.shade
+    if (typeof c?.shade === 'function') return (x, z) => c.shade(x, z)
     const { shape, reach = REACH } = c ?? {}
     if (typeof shape !== 'function' || !(reach > 0)) throw new TypeError('A contact is a signed distance, { shape, reach } or the result of bakeContacts()')
     return (x, z) => Math.exp(-((Math.max(0, shape(x, z)) / reach) ** 2))
@@ -29,10 +29,17 @@ export function bakeContacts(renderer, objects, { size, centre = [0, 0], level =
   scene.overrideMaterial = new ShaderMaterial({ side: DoubleSide, depthTest: false, depthWrite: false, uniforms: { box: { value: new Vector2(...size) }, mid: { value: new Vector2(...centre) }, span: { value: new Vector2(level - below, level + above) } },
     vertexShader: `#include <common>
       #include <batching_pars_vertex>
+      #include <morphtarget_pars_vertex>
+      #include <skinning_pars_vertex>
       uniform vec2 box, mid; varying float vY;
       void main(){
       #include <batching_vertex>
-      vec4 q = vec4(position, 1.);
+      #include <skinbase_vertex>
+      #include <morphinstance_vertex>
+      #include <begin_vertex>
+      #include <morphtarget_vertex>
+      #include <skinning_vertex>
+      vec4 q = vec4(transformed, 1.);
       #ifdef USE_BATCHING
       q = batchingMatrix*q;
       #endif

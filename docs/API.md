@@ -92,7 +92,7 @@ One to four surfaces from the [collection](SURFACES.md), blended by masks.
 | `drops` | `0` | Single drops where `damp` fades out, from 0 to 1. Made for `splash()` |
 | `looseness`, `contacts`, `patches`, `cover`, `tint`, `sun`, `quality` | as above | `looseness` sets gravel density or the local supply of loose fines on a [prepared bed](SURFACES.md#wear-and-drainage). `patches` controls the lawn |
 | `textures` | | Needed for gravel, cart track and lawn |
-| `material` | new standard material | Caller-owned host for the ground mesh. In `createStoneField` it shades the joint bed. The stones have their own material |
+| `material` | new standard material | Caller-owned host for the ground mesh. In `createStoneField` it shades the joint bed. The stones have their own material and keep the cut of the `quality` they were built with. Later, `setQuality` changes the bed and hides or restores their growth and loose detail |
 | `litter` | forest mix on a single default `forestFloor` | Use `false` to skip the loose bed or pass [placement options](#createlitteroptions). The weather layer still supplies needles. |
 | `weather` | surface default | Pass `null` to disable the default weather |
 
