@@ -12,26 +12,27 @@ export const zenithShare = rise => 1 - Math.exp(-climb * Math.max(0, rise - leve
 
 /** tsl is the module three/tsl for the node renderer, or nothing for WebGL. */
 export function makeHaze(scene, near, far, tsl) {
-  const zenith = { value: new Color() }, horizon = scene.fog = new Fog(0xffffff, near, far)
+  const low = { value: new Color() }, zenith = { value: new Color() }, horizon = scene.fog = new Fog(0xffffff, near, far)
   const seen = new WeakSet()
-  let top
   if (tsl) {
     const { cameraPosition, exp, float, fog, max, mix, positionWorld, rangeFogFactor, uniform } = tsl
-    const low = uniform(horizon.color)
-    top = uniform(zenith.value)
+    const base = uniform(low.value)
+    const top = uniform(zenith.value)
     const rise = max(0, positionWorld.sub(cameraPosition).normalize().y.sub(level))
-    scene.fogNode = fog(mix(low, top, float(1).sub(exp(rise.mul(-climb)))), rangeFogFactor(float(near), float(far)))
+    scene.fogNode = fog(mix(base, top, float(1).sub(exp(rise.mul(-climb)))), rangeFogFactor(float(near), float(far)))
   }
   function patch(material) {
     if (seen.has(material) || !material.fog) return
     seen.add(material)
     material.onBeforeCompile = shader => {
-      shader.uniforms.fogZenith = zenith
+      shader.uniforms.fogHorizon = low; shader.uniforms.fogZenith = zenith
       shader.vertexShader = shader.vertexShader.replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nvarying vec3 vFogView;')
         .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFogView = mvPosition.xyz;')
-      shader.fragmentShader = shader.fragmentShader.replace('#include <fog_pars_fragment>', '#include <fog_pars_fragment>\nuniform vec3 fogZenith;\nvarying vec3 vFogView;')
+      shader.fragmentShader = shader.fragmentShader.replace('#include <fog_pars_fragment>', '#include <fog_pars_fragment>\nuniform vec3 fogHorizon, fogZenith;\nvarying vec3 vFogView;')
         .replace('#include <fog_fragment>', `float fogRise = max(0., dot(normalize(vFogView), (viewMatrix * vec4(0., 1., 0., 0.)).xyz) - ${level.toFixed(3)});
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, fogZenith, 1. - exp(-${climb.toFixed(2)} * fogRise)), smoothstep(fogNear, fogFar, vFogDepth));`)
+          // WebGL adds fog after the conversion to screen colours.
+          vec3 fogSky = mix(fogHorizon, fogZenith, 1. - exp(-${climb.toFixed(2)} * fogRise));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(fogSky, 1.)).rgb, smoothstep(fogNear, fogFar, vFogDepth));`)
     }
     material.customProgramCacheKey = () => 'sky-haze'
     material.needsUpdate = true
@@ -39,6 +40,6 @@ export function makeHaze(scene, near, far, tsl) {
   return {
     /** Patch every material below a group. Needed once, for WebGL only. */
     cover(group) { if (!tsl) group.traverse(o => { if (o.material) patch(o.material) }) },
-    set(low, high) { horizon.color.copy(low); zenith.value.copy(high) }
+    set(floor, high) { horizon.color.copy(floor); low.value.copy(floor); zenith.value.copy(high) }
   }
 }
