@@ -5,7 +5,7 @@ import {
   Color, FloatType, NearestFilter, OrthographicCamera, Vector3, WebGLRenderTarget
 } from 'three'
 
-// Diagnostics only. The simulation and foot placement never read the GPU.
+// Changed: diagnostics only. Track placement never reads the GPU.
 // Read world XYZ after interpolation by the actual terrain triangles.
 // Fractional XZ positions include inclines, the diagonal and the LOD seam.
 export function compareHeights(renderer, scene, ground, width = ground.size * 1.4, samples = 256) {

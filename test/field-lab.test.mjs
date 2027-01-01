@@ -11,10 +11,9 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createDeformation } from '../src/reactive/index.js'
-import { makeFigure } from '../examples/reactive/figure.js'
-import { makeVehicle } from '../examples/reactive/vehicle.js'
+import { makeVehicle } from './vehicle.js'
 import { siteHeight } from '../examples/reactive/landscape.js'
-import { makeSimulation } from '../examples/reactive/simulation.js'
+import { makeSimulation } from './simulation.js'
 import { demoServer, localFile } from '../tools/serve.mjs'
 
 test('the demo server accepts only local hosts and public files inside the checkout', async t => {
@@ -107,9 +106,9 @@ test('HEAD returns file metadata without reading the file', async t => {
 
 async function subject(material, mode = 'stand') {
   const ground = createDeformation({ material, height: siteHeight(material), resolution: 160, size: 5 })
-  const figure = await makeFigure(false), car = makeVehicle()
-  assert(!figure.rigged)
-  const sim = makeSimulation(ground, figure, car, null, null, () => {})
+  // Changed: exercise the same simulation without a visual adapter.
+  const car = makeVehicle()
+  const sim = makeSimulation(ground, null, car, null, null, () => {})
   sim.reset(mode, false)
   return { ground, car, sim, s: sim.state }
 }

@@ -39,7 +39,7 @@ The mesh and the rolling ball use the same height data. Sample a point to get it
 ## Examples
 
 - Watch [snow melt into puddles](https://maxliebscher.github.io/GroundsJS/examples/launch.html?t=17.500) or [a cart track fill with water and wear down](https://maxliebscher.github.io/GroundsJS/examples/launch.html?t=47.000).
-- Compare tracks in [snow](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=snow), [mud](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=mud) and [sand](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=sand). Use **Shift** to run, **Space** to jump, **F** to slide and **V** to drive.
+- Compare tracks in [snow](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=snow), [mud](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=mud) and [sand](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=sand). Choose a load, swipe or use the arrow keys to compare the marks.
 - Inspect [moss on steps](https://maxliebscher.github.io/GroundsJS/examples/moss.html?site=steps&view=close) and [layers of autumn leaves](https://maxliebscher.github.io/GroundsJS/examples/litter.html?bed=autumn&view=eye) up close.
 - Switch seasons on the [beech floor](https://maxliebscher.github.io/GroundsJS/examples/beech.html?season=summer&view=eye) or compare [mown and long grass](https://maxliebscher.github.io/GroundsJS/examples/meadow.html?cut=long&view=close) from 30 cm to 30 m.
 - Adjust **Wetness** and **Wear** on [cracked clay](https://maxliebscher.github.io/GroundsJS/examples/?site=Cracked%20clay), [cobbles](https://maxliebscher.github.io/GroundsJS/examples/?site=Cobblestones&wet=1) or [a cart track](https://maxliebscher.github.io/GroundsJS/examples/?site=Cart%20track). Press **←** or **→** to change surfaces. Choose **Eye**, **Detail** or **Wide**, drag to orbit and scroll to zoom.
@@ -128,7 +128,7 @@ Use `layers: ['snow']` for soft drifts with a worn path or add `wear: 0` for fre
 
 ### Run the examples
 
-Open the [launch film](https://maxliebscher.github.io/GroundsJS/examples/launch.html) or the [surface lab](https://maxliebscher.github.io/GroundsJS/examples/). In the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/), **C** crouches, **X** lies down and **H** shows the [controls and diagnostics](docs/REACTIVE.md#field-lab).
+Open the [launch film](https://maxliebscher.github.io/GroundsJS/examples/launch.html) or the [surface lab](https://maxliebscher.github.io/GroundsJS/examples/). In the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/), a log wagon, a barrel, a stone sledge and a tractor axle leave different tracks. See [controls and repeatable views](docs/REACTIVE.md#field-lab).
 
 To run the examples locally, run `npm install` and `npm run dev` from a checkout. Open `/examples/` on the local server.
 

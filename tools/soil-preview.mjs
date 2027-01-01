@@ -8,8 +8,9 @@
 // the vertex morphs, visibility, cutout filtering and projected pages.
 // Lighting approximates the node materials. There is one depth sample
 // per pixel, no MSAA, shadow map, browser, device or graphics context.
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { crc32, deflateSync } from 'node:zlib'
+// Changed: share the offline PNG writer with the track preview.
+import { mkdirSync } from 'node:fs'
+import { writePng } from './preview-png.mjs'
 import { Matrix4, Vector3, DataUtils, FrontSide } from 'three'
 import { soilTrace } from '../examples/soil-load.js'
 import { photoColour, photoExposure, soilStudy, loadSoilStudy } from '../examples/soil-scene.js'
@@ -51,27 +52,6 @@ const kind = wood ? 'beech' : 'meadow', size = 36
 const surveyTaps = surveyFilter({wood,autumn:variant==='autumn',long})
 const folder = 'output/soil-qa/'
 mkdirSync(folder,{recursive:true})
-
-function png(file,rgba) {
-  function chunk(name,data) {
-    const buf = Buffer.alloc(12+data.length)
-    buf.writeUInt32BE(data.length)
-    buf.write(name,4)
-    data.copy(buf,8)
-    buf.writeUInt32BE(crc32(buf.subarray(4,-4)),buf.length-4)
-    return buf
-  }
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(W)
-  header.writeUInt32BE(H,4)
-  header[8] = 8
-  header[9] = 6
-  const rows = Buffer.alloc(H*(1+4*W))
-  for (let j=0; j<H; j++) rows.set(rgba.subarray(j*4*W,(j+1)*4*W),j*(1+4*W)+1)
-  writeFileSync(file,Buffer.concat([
-    Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',deflateSync(rows)),chunk('IEND',Buffer.alloc(0))
-  ]))
-}
 
 // Read live resources from the same offline node builder as the tests.
 // A page has a one-texel guard from the adjacent world-space cell.
@@ -608,7 +588,7 @@ function photograph(view) {
     if (i>=480 && i<1440 && j>=270 && j<810) centre[K[k]]++
   }
   const file = folder+'proof-'+kind+'-'+variant+'-'+view+'-'+label
-  png(file+'.png',out)
+  writePng(file+'.png',out,W,H)
   const stats = photoColour(out)
   console.log(file+'.png',triangles,'triangles,',draws,'draws')
   console.log('Mean sRGB',...stats.rgb.map(q=>q.toFixed(1)),'hue',stats.hue.toFixed(1),
@@ -626,6 +606,6 @@ function photograph(view) {
     palette[names.indexOf('tillers')] = [22,139,92]
     palette[names.indexOf('panicle')] = [255,224,111]
     for (let k=0; k<K.length; k++) out.set(palette[K[k]],4*k)
-    png(file+'-layers.png',out)
+    writePng(file+'-layers.png',out,W,H)
   }
 }
