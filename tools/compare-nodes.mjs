@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated selection of moss views and their local reference.
 // Run on a machine with a real, hardware-accelerated browser.
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'

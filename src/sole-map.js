@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to sample boot tread and displaced mud at the same scale as the footing.
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, NearestFilter } from 'three'
 import { sole, pressure, lip, boot } from './sole.js'
 import { hashWord } from './hash.js'

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated baked colour and the distance fade of volcanic grains.
 import { debris, fragmentFinish } from './earth-debris.js'
 import { swellNoise as noise, smooth } from './base.js'
 

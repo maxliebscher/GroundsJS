@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Beech floor and meadow soil
+
+- Added `createBeechFloor` and `createMeadowSoil` to `groundsjs/nodes`, with [TypeScript options and local surface queries](docs/API.md#beech-floor-and-meadow-soil). Both generate their textures from the seed.
+- The [beech floor](https://maxliebscher.github.io/GroundsJS/examples/beech.html) shows pressed summer litter or fresh autumn leaves over last year's fall. Fine meshes carry folded veins, stalks, holes, husks and moss shoots.
+- The [meadow](https://maxliebscher.github.io/GroundsJS/examples/meadow.html) has two cuts, groups of matt clover, low herbs and fallen stems. Cut blades have uneven straw tips. Drought cracks are optional.
+- At eye height the mown meadow shows individual cut tips along each pass. The long meadow has mixed stands of arching blades, leaning stems and seed heads. Thin blades transmit warm light.
+- At 30 m, leaf drifts follow the slope around broken moss patches. The meadows show straight mower passes or worn paths across grass stands and damp ground.
+- Both demos build the selected view first, in a worker, and reuse detail maps when you move.
+
 ### Living moss
 
 - The [moss demo](examples/moss.html) shows a forest floor, an oak, slab joints and cobble gaps from 30 cm to 10 m. The node entry uses the same material on WebGPU and its WebGL 2 fallback.
@@ -14,7 +23,6 @@
 
 - [`groundsjs/worker`](docs/API.md) prepares meshes, height fields, texture layers, litter and moss away from the page. Without a worker, or if it fails, the page builds the same ground itself.
 
-### Fixes and checks
+### Fixes
 
 - Packed the oak's vertex data to fit the default WebGPU limits and stopped empty litter batches from drawing.
-- Added [pipeline checks and a hardware comparison](docs/NODES.md#living-moss). The full comparison checks all 64 pairs against a limit of +0.1 ms per view at p95, or +0.2 ms for the tree foot on the WebGL 2 fallback.

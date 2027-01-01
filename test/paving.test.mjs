@@ -1,4 +1,3 @@
-// Added paving export and group placement checks.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, MeshStandardMaterial, PerspectiveCamera, ShaderLib, Vector3 } from 'three'

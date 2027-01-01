@@ -8,7 +8,6 @@ import {chromium} from 'playwright'
 import {localFile} from './serve.mjs'
 import {fps,shotAt} from './story.mjs'
 
-// Changed to serve the same launch font in the capture environment.
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.webp':'image/webp','.ttf':'font/ttf'}
 
 // GPU selects an ANGLE backend (d3d11, gl, metal, vulkan, swiftshader) or a

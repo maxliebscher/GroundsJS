@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for detailed leaf margins and adjustable sampling along bent stalks.
-// Replaced the continuous cone skin with individual overlapping scales.
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { broadleaf, cutEdge, species } from './leaves.js'
 import { shingle } from './shingle.js'

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added a planted verge, a split-rail fence and an enclosed garden court.
 import { smooth, swellNoise as noise } from '../src/surfaces/base.js'
 import { bankGeometry, TIERS } from './study-scene.js'
 

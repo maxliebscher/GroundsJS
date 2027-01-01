@@ -1,7 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed splash timing to follow the same impact as the mix.
+// Splash and sound use the same impact time.
 import * as T from 'three'
 import {hash4} from '../../src/hash.js'
 import {fps,splash} from '../../tools/story.mjs'

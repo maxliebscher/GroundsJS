@@ -79,8 +79,7 @@ function writingGrid() {
   for(let i=0;i<pos.count;i++)pos.setXY(i,spread(pos.getX(i),.57),spread(pos.getY(i),.221))
   return geo
 }
-// Changed the opening to one constant-heading dolly. The ground beneath
-// a boot stays in view as it compresses. No lens switches on the impacts.
+// Hold the camera heading through each impact so the ground stays in view as it compresses.
 export function cameraRig(cam,over,q,land) {
   const {s,ball:b,shot:{name}}=q
   const u=(q.frame-q.shot.from)/(q.shot.frames-1)
@@ -89,8 +88,7 @@ export function cameraRig(cam,over,q,land) {
   let x,z,y,dx=0,h,d,fov
   switch(name){
     case 'snow': {
-      // Changed the approach to a single descent from the sunrise. Follow
-      // the ball on a level heading, tilting down only after the rebound.
+      // Follow the ball on a level heading and tilt down after the rebound.
       const dip=snowDescent(s)
       x=-.137+.117*s+.007*s*s
       z=mix(-.087,.092,dip)
@@ -201,7 +199,7 @@ export function stage(canvas,textures) {
     pos.setXY(i,3.813*u+apron(u),1.297*v+apron(v))
   }
   const terrain=add(close,groundVertex,groundFragment)
-  // Changed the end shot to use a denser tiled bed only during the lift and hold.
+  // Only the lift and hold need the denser grid.
   const approach=new T.PlaneGeometry(2,2,810,494), overhead=snowGrid()
   const snow=printSnow(uniforms)
   const ending=add(approach,winterVertex,winterFragment)
@@ -302,7 +300,7 @@ export function stage(canvas,textures) {
     U.wet.value=state.rain
     U.wear.value=state.wheel
     U.meshMix.value=clay?meshProgress(s):0
-    // Changed the track sun to rake lower only as the wheel passes.
+    // Use a lower sun angle as the wheel passes.
     U.sun.value.set(...({
       track:[-.724,.465-.096*ease(0,1,state.wheel),-.51],thaw:[-.69,.315,-.64],snow:[.183,.099,-.988],play:[-.51,.201,-.858],rain:[.41,.42,-.8],dune:[-.91,.233,.21],
       pack:[-.412+.031*q.u,.075-.021*q.u,-.91],grove:[-.64,.247,-.736]

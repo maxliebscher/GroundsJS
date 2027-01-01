@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added the WebGPU and TSL modules used by the comparison page.
-// Modified to include the example's plant modules and their licence.
 // node tools/site.mjs — a portable copy of the demo and labs, including Three.js.
 import {mkdir,readdir,readFile,writeFile,copyFile} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
@@ -41,7 +39,6 @@ export async function buildSite(output=join(root,'site')) {
     if (file.endsWith('.js')) await copy('node_modules/weedsjs/src/'+file,'vendor/weedsjs/src/'+file)
   for (const file of ['LICENSE','NOTICE']) await copy('node_modules/weedsjs/'+file,'vendor/weedsjs/'+file)
   for(const dir of ['src','textures','examples']) await tree(dir)
-  // Changed the site build to include the launch face and its notices.
   for(const name of ['InterTight.ttf','InterTight.ttf.license','OFL.txt']) await copy('examples/launch/type/'+name)
   for(const file of ['LICENSE','NOTICE','LICENSE-MEDIA.md','tools/story.mjs','tools/score.mjs']) await copy(file)
   const launch=html(await read('examples/launch.html'))

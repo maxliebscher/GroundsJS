@@ -136,7 +136,6 @@ test('debris contact is bound to the bed and released with the ground', () => {
   assert.equal(disposed, 1)
 })
 
-// Changed the iron mud checks to cover both standing water and dry banks.
 test('iron mud holds a level pool below its more granular banks', () => {
   const bed = getSurface('ironMud')
   const pool = [], banks = []

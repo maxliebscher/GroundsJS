@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to check the actual WebGPU vertex layouts and binding visibility.
 // Exercise Three's real code generators in Node. No canvas context, driver,
 // device request, render loop or browser is needed for either backend.
 import {

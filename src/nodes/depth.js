@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to compose the node shoot taper with the depth displacement.
 import { Float32BufferAttribute } from 'three'
 import { attachDepth } from '../depth/index.js'
 import { ownerOf } from '../ownership.js'

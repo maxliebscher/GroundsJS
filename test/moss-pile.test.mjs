@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated rank and shadow checks for shared forest draws.
 // Check joint shoots, wheel clearances, wet cobbles and the old course pitches.
 // Check the distant mats and the exact return to the walking surface.
 // Check the WebGPU resource limits on the relief compute pipeline.

@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 // The example joins a mature oak to the terrain using the tree's ground samples.
-// Modified to root forest shoots directly in the relief of the bark.
 // Interleave the oak's static inputs to leave spare WebGPU buffer slots.
 // Break up the carpet between root pockets to expose woodland litter.
 import { BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three'

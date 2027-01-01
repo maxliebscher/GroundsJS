@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated shoot families, their footing and shared draws for colour and shadow.
-// Modified joint stands to carry an anchored pad and folded fringe.
 // Share the woodland geometry, pigments and draw budget with bark anchors.
 // Fit upright, creeping and feathered shoots to sheltered cobble gaps.
 import {

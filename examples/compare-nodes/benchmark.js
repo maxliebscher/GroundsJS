@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to advance the node frame for the moss camera strips.
 import { gpuTimer } from './gpu-timer.js'
 import { profileCompilation } from './compilation.js'
 

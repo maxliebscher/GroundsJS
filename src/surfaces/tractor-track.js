@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to share the same passes with the flooded lane.
 import { createGrounds } from '../height.js'
 import { baked, cell, pigment } from './bake.js'
 import { clamp, smooth, swellNoise as noise } from './base.js'

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added focused tests for the library thumbnail index and fallback selection.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { applyPrebuiltThumbnails, nextPreviewCard, thumbnailSlug } from '../examples/library-thumbnails.js'

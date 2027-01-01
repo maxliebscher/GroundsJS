@@ -41,6 +41,7 @@ The mesh and the rolling ball use the same height data. Sample a point to get it
 - Watch [snow melt into puddles](https://maxliebscher.github.io/GroundsJS/examples/launch.html?t=17.500) or [a cart track fill with water and wear down](https://maxliebscher.github.io/GroundsJS/examples/launch.html?t=47.000).
 - Compare tracks in [snow](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=snow), [mud](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=mud) and [sand](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=sand). Use **Shift** to run, **Space** to jump, **F** to slide and **V** to drive.
 - Inspect [moss on steps](https://maxliebscher.github.io/GroundsJS/examples/moss.html?site=steps&view=close) and [layers of autumn leaves](https://maxliebscher.github.io/GroundsJS/examples/litter.html?bed=autumn&view=eye) up close.
+- Switch seasons on the [beech floor](https://maxliebscher.github.io/GroundsJS/examples/beech.html?season=summer&view=eye) or compare [mown and long grass](https://maxliebscher.github.io/GroundsJS/examples/meadow.html?cut=long&view=close) from 30 cm to 30 m.
 - Adjust **Wetness** and **Wear** on [cracked clay](https://maxliebscher.github.io/GroundsJS/examples/?site=Cracked%20clay), [cobbles](https://maxliebscher.github.io/GroundsJS/examples/?site=Cobblestones&wet=1) or [a cart track](https://maxliebscher.github.io/GroundsJS/examples/?site=Cart%20track). Press **←** or **→** to change surfaces. Choose **Eye**, **Detail** or **Wide**, drag to orbit and scroll to zoom.
 - Compare joints in [encaustic tiles](https://maxliebscher.github.io/GroundsJS/examples/?site=Encaustic%20carpet), [laid paving](https://maxliebscher.github.io/GroundsJS/examples/paving.html?view=near) and [curved paths](https://maxliebscher.github.io/GroundsJS/examples/paths.html).
 - Inspect [loose gravel](https://maxliebscher.github.io/GroundsJS/examples/?site=Gravel), [ground depth](https://maxliebscher.github.io/GroundsJS/examples/ground-depth.html) and [exposed earth](https://maxliebscher.github.io/GroundsJS/examples/earth.html).
@@ -63,18 +64,13 @@ Each image opens its film frame or interactive scene.
 
 ## Quick start
 
-From a checkout with Node.js and npm, run
+Install the package with Three.js.
 
 ```sh
-npm install
-npm run dev
+npm install three@0.187.0 https://github.com/maxliebscher/GroundsJS/archive/refs/heads/main.tar.gz
 ```
 
-Open the [GroundsJS launch film](http://127.0.0.1:4720/examples/launch.html) or the [surface lab](http://127.0.0.1:4720/examples/) locally. In the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/), **C** crouches, **X** lies down and **H** shows the [controls and diagnostics](docs/REACTIVE.md#field-lab).
-
-To prepare the demo site, run `npm run thumbnails` with Playwright Chromium installed, then `npm run site`. The library loads the small WebP previews from `examples/library-thumbnails/` and renders any missing ones live.
-
-For a separate Three.js project, install the checkout by path with `npm install ../GroundsJS`. Use a compatible Three.js peer (`>=0.185.1 <0.189`). The examples below use `WebGLRenderer` and assume a scene, a camera and a unit vector pointing toward the sun. For `WebGPURenderer`, see [WebGPU](#webgpu).
+The examples below use `WebGLRenderer` and assume a scene, a camera and a unit vector pointing toward the sun. For `WebGPURenderer`, see [WebGPU](#webgpu). The supported Three.js peer range is `>=0.185.1 <0.189`.
 
 ```js
 import { corridor, createGround, createGrounds, loadTextures } from 'groundsjs'
@@ -130,6 +126,14 @@ On medium and high, [material refinements](docs/SURFACES.md#material-refinements
 
 Use `layers: ['snow']` for soft drifts with a worn path or add `wear: 0` for fresh powder. For a mesh you deform yourself, [createSnowSurface](docs/SNOW-SURFACE.md) lights the changing relief and adds crystals near the camera.
 
+### Run the examples
+
+Open the [launch film](https://maxliebscher.github.io/GroundsJS/examples/launch.html) or the [surface lab](https://maxliebscher.github.io/GroundsJS/examples/). In the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/), **C** crouches, **X** lies down and **H** shows the [controls and diagnostics](docs/REACTIVE.md#field-lab).
+
+To run the examples locally, run `npm install` and `npm run dev` from a checkout. Open `/examples/` on the local server.
+
+To prepare the demo site, run `npm run thumbnails` with Playwright Chromium installed, then `npm run site`. The library loads the small WebP previews from `examples/library-thumbnails/` and renders any missing ones live.
+
 ## WebGPU
 
 Import from `groundsjs/nodes` when using [WebGPURenderer](https://threejs.org/docs/pages/WebGPURenderer.html). The same entry works with its WebGL2 backend. The main entry and the existing subpaths keep their original WebGL materials and do not import the node implementation.
@@ -152,9 +156,9 @@ await renderer.compileAsync(scene, camera) // Once before showing the scene
 renderer.render(scene, camera)
 ```
 
-The published baseline, before the material refinements, passed **500 of 500 image comparisons** in close and plan views on an RTX 3080 Laptop with Chrome 159 and Three r187. On a 0–255 scale, the highest RGB mean absolute error was 2.732 with WebGPU and 0.072 with WebGL2 nodes. See the [shader inventory and measurements](docs/NODES.md#parity-notes).
+The [image comparison](docs/NODES.md#parity-notes) covers 125 scenes in close and plan views on two node backends, for 500 image pairs.
 
-The node entry remains **experimental** because hardware validation covers one GPU, browser and Three.js revision. “Compared” refers to the default catalogue scenes in that comparison. Other options also have offline shader tests.
+The node entry is **experimental**. Hardware validation covers one RTX 3080 Laptop GPU with Chrome 159 and Three.js r187. “Compared” refers to the default catalogue scenes. Offline shader tests cover additional options.
 
 | Feature | WebGPU | WebGL2 via WebGPURenderer | Notes |
 | --- | --- | --- | --- |
@@ -166,21 +170,23 @@ The node entry remains **experimental** because hardware validation covers one G
 | Paving, stone fields and paths | Compared | Compared | Four paving kinds, eight stone patterns and ten path builders |
 | Baked impressions and reactive tracks | Compared | Compared | Snow, mud, sand and wet sand. A changed packed bed uploads once in full per draw cycle |
 | Litter, moss, lichen and algae | Compared | Compared | Nine original litter beds and ten growth modes. The forest and shingle beds have a separate [comparison](docs/NODES.md) |
+| [Beech floor and meadow soil](#beech-floor-and-meadow-soil) | Built | Built | Standalone beds with generated textures and three [photo views](docs/NODES.md#beech-floor-and-meadow-soil) |
 | [Living moss](#living-moss) | TSL and compute | Reduced relief and sheen | Separate [image and GPU checks](docs/NODES.md#living-moss) |
 | `createFlow` and `createFlowView` | Compared | Compared | Import both from `groundsjs/nodes`. The view requires filterable 32-bit float textures and float render targets |
 | Custom GLSL | Limited | Limited | Only the constructs used by GroundsJS are translated. Unsupported statements fail at material build time |
 
 ### Compare the renderers
 
-With `npm run dev` running, open the [local comparison page](http://127.0.0.1:4720/examples/compare-nodes/). Change the ground, backend, quality, camera or shadows to draw a new pair. Both sides use the same camera pose, light and simulation time. The difference toggle amplifies RGB errors fourfold for inspection.
+With `npm run dev` running, open `/examples/compare-nodes/` on the local server. Change the ground, backend, quality, camera or shadows to draw a new pair. Both sides use the same camera pose, light and simulation time. The difference toggle amplifies RGB errors fourfold for inspection.
 
-From a checkout with Chrome or Playwright Chromium installed, run the complete measurement on a machine with WebGPU enabled.
+Run both commands from a checkout on a WebGPU-capable machine with Chrome or Playwright Chromium installed. The first uses a close view at high quality. The second uses a plan view at medium quality.
 
 ```sh
 npm run compare:nodes
+npm run compare:nodes -- --view plan --quality medium
 ```
 
-The command starts its own loopback server and a visible browser. It saves both PNGs and `report.json` under `output/nodes/` and exits nonzero for missing pairs, errors or exceeded [limits](docs/NODES.md#measurement). The default mean absolute error limit is 1 sRGB level out of 255, with two documented WebGPU exceptions for grain tint. An explicit `--max-mae` applies to every selected case.
+Each command starts its own loopback server and a visible browser. It saves both PNGs and `report.json` under `output/nodes/` and exits nonzero for missing pairs, errors or exceeded [limits](docs/NODES.md#measurement). The default mean absolute error limit is 1 sRGB level out of 255, with two documented WebGPU exceptions for grain tint. An explicit `--max-mae` applies to every selected case.
 
 ```sh
 npm run compare:nodes -- --backend webgl --filter terrain-relief,growth-round --max-mae 1
@@ -189,7 +195,7 @@ npm run perf:nodes
 
 The [performance run](docs/NODES.md#performance) measures sustained throughput at 1920 × 1080 across five scenes, an empty baseline and a heavy scene. It alternates renderer order and reports CPU submission, optional GPU timers, compilation and resource counts after disposal separately. If doubling the heavy scene’s pixel count fails to increase the median time, the command marks the comparison invalid and exits nonzero. Reports go to `output/nodes-perf/`.
 
-Median milliseconds per frame at 1920 × 1080 on the same RTX 3080 Laptop, Chrome 159 and Three r187. Other programs were running on the machine.
+Median milliseconds per frame at 1920 × 1080 on an RTX 3080 Laptop GPU with Chrome 159 and Three.js r187, using the default `npm run perf:nodes` settings.
 
 | Scene | Classic WebGL2 | Nodes, WebGPU | Nodes, WebGL2 |
 |---|---:|---:|---:|
@@ -201,7 +207,7 @@ Median milliseconds per frame at 1920 × 1080 on the same RTX 3080 Laptop, Chrom
 | Water channel | 0.51 | 0.70 | 0.56 |
 | Heavy scene with shadows | 1.20 | 1.48 | 1.30 |
 
-The empty WebGPU frame already costs 0.27 ms, so the grounds themselves cost about the same on both renderers. The first compilation takes longer with nodes, about 0.2 to 1.1 seconds per ground in this run. Prepare grounds before showing them.
+The empty scene measures renderer overhead. In this run the first compilation with nodes took about 0.2 to 1.1 seconds per ground. [Prepare the ground](docs/NODES.md#compilation) before showing it.
 
 ## API
 
@@ -281,6 +287,31 @@ bed.update(camera, seconds)
 
 Use `bedType: 'forest'` for [mixed litter](https://maxliebscher.github.io/GroundsJS/examples/litter.html?bed=forest&view=eye) or `'shingle'` for [small stones and pebbles](https://maxliebscher.github.io/GroundsJS/examples/litter.html?bed=shingle&view=near). [Placement](docs/API.md#createlitteroptions) happens once at construction. Use `transport` to move pieces before settling and `deposit` to concentrate them. Query footing with `bed.surfaceAt(x, z)`, change wetness with `bed.setWetness(value)` and release resources with `bed.dispose()`. TypeScript exposes `CreateLitterOptions` and `LitterBed`.
 
+## Beech floor and meadow soil
+
+Open the [beech floor](https://maxliebscher.github.io/GroundsJS/examples/beech.html?season=autumn&view=eye) to compare loose copper leaves in autumn with the pressed summer litter. In the [meadow](https://maxliebscher.github.io/GroundsJS/examples/meadow.html?cut=mown&view=close), compare the cut tips and broad mower passes with [leaning stems and seed heads](https://maxliebscher.github.io/GroundsJS/examples/meadow.html?cut=long&view=eye). Press **1**, **2** or **3** for 30 cm, eye height or 30 m. **H** hides the controls.
+
+Both demos print load stages in the console when the first picture is ready. Append `&gpu=1` to a photo link for the median GPU time at 2560 × 1440. See the [measurement and CPU preview instructions](docs/NODES.md#beech-floor-and-meadow-soil).
+
+These standalone beds use `groundsjs/nodes` with Three.js `WebGPURenderer`, including its WebGL2 backend. They generate their own textures. Start with a lit scene, camera and initialized renderer.
+
+```js
+import { createBeechFloor, createMeadowSoil } from 'groundsjs/nodes'
+
+const bed = createBeechFloor({ season: 'summer', size: [12, 12], seed: 41 })
+// For a meadow, use createMeadowSoil({ cut: 'long', size: [12, 12] })
+scene.add(bed.group)
+
+function draw() {
+  bed.update(camera)
+  renderer.render(scene, camera)
+}
+
+draw()
+```
+
+Call `draw()` again after moving the camera or calling `bed.setWetness(value)`. Use `bed.at(x, z)` for the ground height and `bed.surfaceAt(x, z)` for the local slope, material and moisture. Call `bed.dispose()` when removing the bed. The [soil API](docs/API.md#beech-floor-and-meadow-soil) covers shade, outcrops and optional drought cracks.
+
 ## Ways and winter
 
 Walk the [heath boardwalk](https://maxliebscher.github.io/GroundsJS/examples/ways.html), [vineyard](https://maxliebscher.github.io/GroundsJS/examples/ways.html?place=1), [park alley](https://maxliebscher.github.io/GroundsJS/examples/ways.html?place=2), [forest hollow](https://maxliebscher.github.io/GroundsJS/examples/ways.html?place=3) or [winter wood](https://maxliebscher.github.io/GroundsJS/examples/ways.html?place=5). Drag to look and use **WASD** to walk. Choose **low** for lighter geometry.
@@ -305,7 +336,7 @@ track.sample(1, 0, sample) // Reuse for height, wear, wet, growth and litter.
 - Static sites are intended for up to about 40 × 40 m per ground. The surface mesh and the stones are built up front. Blades are built as the camera approaches.
 - The reactive field follows a player or camera. A fixed-size cache retains recently visited tracks just outside the detailed area. Long trips, teleports and cache pressure can retire them. Use a local coordinate system for large worlds.
 - Blades and stones receive shadows but do not cast them.
-- Plants are not part of this library. A plant library can pass its far colour to the ground with `setCover`, see [Planting](docs/API.md#planting).
+- The soil studies include ground cover. For separate planting on catalogue grounds, pass its far colour with `setCover`. See [Planting](docs/API.md#planting).
 
 ## Licence
 

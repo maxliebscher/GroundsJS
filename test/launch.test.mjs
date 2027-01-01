@@ -54,7 +54,6 @@ test('the story has no missing frames and holds the final card',()=>{
   assert.deepEqual(arrivals.map(e=>e.kind).sort(),['paw','paw','paw','paw','shoe','shoe'])
   assert.deepEqual(arrivals.map(e=>e.frame-end),[30,41,51,60,67,74])
 })
-// Changed the final-frame checks to measure the overhead poster in metres.
 test('the longer approach keeps the approved bed and the ball lands once, rolls and stops',()=>{
   assert.deepEqual([end,frames],[3270,3870])
   assert.ok(Math.abs(poster.x-15.267701885539262)<1e-10)
@@ -219,7 +218,6 @@ test('the approach alternates feet and leaves breathing room around cuts',()=>{
   assert.ok(paws.some(e=>e.x>ballAt(e.frame).x))
   assert.ok(shoes.some(e=>shotAt(e.frame).name==='grove'&&ballAt(e.frame).x-e.x<.33))
 })
-// Changed the appearance tests to check the material below the impression.
 test('sediment beds are deterministic and the walked strip retains fines but no large stones',()=>{
   const trail=[{u:1.6,v:1.2,sx:.38,sz:.26}]
   const a=sediment(327,384,trail),b=sediment(327,384,trail),other=sediment(401,384,trail)
@@ -291,7 +289,6 @@ test('the thaw exposes low wet soil first and the mesh has a quiet interval on e
   for(const [s,amount] of [[0,0],[.5,0],[2,.5],[3.5,1],[4,1]])assert.equal(thawProgress(s),amount)
   for(const [s,amount] of [[0,0],[.5,0],[1.05,1],[1.95,1],[2.5,0],[3,0]])assert.equal(meshProgress(s),amount)
 })
-// Changed the framing checks to follow the descent and the wide reveal.
 test('the sunrise stays ahead during the bounce, then the lens sinks to the boot without turning',()=>{
   const cam=new PerspectiveCamera(38,16/9,.018,116), p=new Vector3()
   const land=field(shotAt(0)),boot=shoes[0]

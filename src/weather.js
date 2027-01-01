@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to seat node moss and fallen cones on the shared deposit field.
-// Modified the wear cut in gaps and passed local moisture to the tree-foot finish.
 // Suppress empty litter draws after rounding to whole pieces.
 // Use the woodland needle layer at the oak and omit flat chips over moss.
 // Connect growth along sheltered cobble gaps and clear the worn shoulders.

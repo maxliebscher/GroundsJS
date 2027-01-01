@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated the lab plots, their framing and the approach to the park path.
 import { corridor, createGrounds, ellipse, getSurface, maskOf, polygon, splash, surfaceNames, union } from '../src/index.js'
 
 const outside = shape => (x, z) => -shape(x, z)

@@ -63,8 +63,7 @@ export function lens(renderer) {
     if(q.shot.name==='run'||q.shot.name==='play'||q.shot.name==='pack'&&pickupTime(q.s)>=4.7)
       return renderer.render(scene,camera)
     renderer.getDrawingBufferSize(size)
-    // Changed the two close vegetation shots to cover subpixel stems
-    // before focusing. Reuse the same depth and colour target at cuts.
+    // Cover subpixel stems before focusing. Reuse the depth and colour target at cuts.
     const stems=q.shot.name==='grove'||q.shot.name==='thaw'
     const samples=stems?Math.min(4,renderer.capabilities.maxSamples):0
     if(target.samples!==samples){
@@ -76,7 +75,7 @@ export function lens(renderer) {
     renderer.render(scene,camera)
     renderer.setRenderTarget(null)
     uniforms.focus.value=-point.applyMatrix4(camera.matrixWorldInverse).z
-    // Changed the opening to deepen focus as the lens settles over the boot.
+    // Focus deepens as the lens settles over the boot.
     const dawn=q.shot.name==='snow'?1-snowDescent(q.s):0
     uniforms.aperture.value=q.shot.name==='pack'?Math.min(.014,.0076*(4.7-pickupTime(q.s)))
       :q.shot.name==='track'?.0017:q.shot.name==='snow'?.0035+.0115*dawn:.0042

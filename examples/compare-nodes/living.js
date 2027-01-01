@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to compare the common finishes independently of node moss.
 // Local hardware protocol. One coordinate system for pictures and timed draws.
 import {
   BufferAttribute, Color, DataTexture, DataUtils, DirectionalLight, EquirectangularReflectionMapping,

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to compact only live, in-view shoots and carry their local moisture.
 import { Box3, InstancedBufferAttribute, InstancedMesh, Matrix4, Sphere } from 'three'
 import { triangleLimit } from './quality.js'
 

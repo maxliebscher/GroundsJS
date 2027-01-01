@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added checks for portable demo navigation and keyboard controls.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -35,6 +34,12 @@ test('the demo index and full-screen controls work from a subdirectory', () => {
   for (const link of links) {
     assert.ok(link.startsWith('./'), link)
     assert.ok(statSync(new URL(link.endsWith('/') ? link + 'index.html' : link, root)).isFile())
+  }
+  for (const name of ['beech', 'meadow']) {
+    assert.ok(links.includes('./' + name + '.html'), name)
+    const page = read(name + '.html')
+    for (const view of ['close', 'eye', 'far']) assert.ok(page.includes(`data-view="${view}"`))
+    assert.ok(page.includes('src="./soil-demo.js"') && page.includes('href="./soil.css"'))
   }
   for (const name of ['ways', 'litter', 'moss', 'paving', 'earth', 'ground-depth', 'index', 'paths']) {
     const file = name + '.html', html = read(file)

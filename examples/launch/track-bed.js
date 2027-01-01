@@ -17,7 +17,7 @@ Bed cartBed(vec2 p,vec3 load) {
   float rain=smoothstep(-.19,.18,flood);
   float wheel=smoothstep(-.075,.064,axle);
   float wash=4.*rain*(1.-rain),push=exp(-sq((axle+.062)*13.));
-  // Changed just the flooded near bank. Loose crumbs slump into the rut.
+  // Loose crumbs on the flooded bank slump into the rut.
   // Filter along the wheel path, keeping its steep cross-section intact.
   float bankWater=rain*smoothstep(-.052,.051,p.y);
   if(bankWater>0.){
@@ -44,8 +44,7 @@ Bed cartBed(vec2 p,vec3 load) {
   float tyre=wheel*bed.y*(.024+.019*mix(block,.289,submerged)+.006*grit.x*(1.-submerged));
   float bank=wheel*exp(-sq((line-.095)*65.))*(.005+.012*grit.y);
 
-  // Changed the driven impression so lugs bridge the steep cut walls
-  // and still press into the broad faces on either side.
+  // Lugs bridge the steep walls and press into the broad faces on either side.
   vec2 shear=vec2(-.005*band+.007*tread,lane*.11*band);
   vec2 uv=.5+(q+wheel*shear+(grit.rg+.51*sand.rg)*(.0048-.002*wheel+.002*tread))/vec2(1.6,.8);
   vec3 dist=(texture2D(dies,clamp(uv,0.,1.)).rgb-.5)*.08889;

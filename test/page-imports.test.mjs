@@ -7,6 +7,15 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { localFile } from '../tools/serve.mjs'
+
+test('the dev server resolves the allowed renderer files even in a linked worktree', () => {
+  for (const name of ['core', 'module', 'webgpu', 'tsl'])
+    assert.ok(localFile('/node_modules/three/build/three.' + name + '.js'), name)
+  for (const path of ['three/package.json', 'three/src/Three.js', 'three/build/../package.json',
+    'three/build/%2e%2e/package.json', 'three/build/three.webgpu.js/extra'])
+    assert.ok(localFile('/node_modules/' + path) === null, path)
+})
 
 const root = fileURLToPath(new URL('..', import.meta.url)), examples = join(root, 'examples')
 const pages = readdirSync(examples, { recursive: true }).filter(f => f.endsWith('.html'))

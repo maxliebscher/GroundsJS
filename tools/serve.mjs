@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Limit demo requests to public assets and stream GET responses.
 // Share the demo server with the local thumbnail generator.
-// Added the WeedsJS example modules to the public file list.
 import { createReadStream, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { realpath, stat } from 'node:fs/promises'
@@ -39,7 +38,13 @@ function decodedPath(url) {
   } catch { return null }
 }
 
-function publicTarget(file) {
+function publicTarget(file, path) {
+  // decodedPath already checked the exact public route. Follow the dependency
+  // root once, but reject any further link that would change the requested file.
+  if (path.startsWith('/node_modules/')) {
+    const modules = realpathSync.native(join(root, 'node_modules'))
+    return relative(modules, file).split(sep).join('/') === path.slice('/node_modules/'.length)
+  }
   const name = relative(root, file)
   const parts = name.split(sep)
   return !isAbsolute(name) && !parts.some(part => part.startsWith('.')) && publicPath(parts.join('/'))
@@ -59,7 +64,7 @@ export function localFile(url) {
   if (!path) return null
   try {
     const file = realpathSync.native(filePath(path))
-    return publicTarget(file) ? file : null
+    return publicTarget(file, path) ? file : null
   } catch { return null }
 }
 
@@ -68,7 +73,7 @@ async function publicFile(url) {
   if (!path) return null
   try {
     const file = await realpath(filePath(path))
-    return publicTarget(file) ? file : null
+    return publicTarget(file, path) ? file : null
   } catch { return null }
 }
 

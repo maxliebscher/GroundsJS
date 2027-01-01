@@ -1,7 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated keyboard handling so the menu keeps its native navigation.
+// Let the menu handle its own navigation keys.
 import { bootTrail, bootDepth, winterStand } from "./ways-thaw.js"
 import { peatCover } from './ways-heath.js'
 import { survey, surveyQueries } from './ways-line.js'

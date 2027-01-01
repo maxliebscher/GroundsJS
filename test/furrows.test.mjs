@@ -1,4 +1,3 @@
-// Added a check for mask disposal when the material is released.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MeshStandardMaterial, ShaderLib } from 'three'

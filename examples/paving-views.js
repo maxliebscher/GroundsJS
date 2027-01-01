@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated the study pickers to share the compact demo bar.
 import { pavingMirror } from './paving-mirror.js'
 import { garden } from './paving-garden.js'
 import { frontage } from './paving-frontage.js'

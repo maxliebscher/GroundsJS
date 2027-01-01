@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for Flow bank shader compatibility.
 import * as T from 'three'
 import { createGrounds } from '../../src/height.js'
 import { createSurfaces } from '../../src/surfaces.js'

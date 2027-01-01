@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated to share the maximum draw budget with the instance buffers.
 export const triangleLimit = 495000
 
 /** relief: ray steps into the gravel height map. blades: view range in metres. density: blades per square metre. */

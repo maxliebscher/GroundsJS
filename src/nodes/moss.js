@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Adapted the living bed and shoot finish to native TSL and cached relief.
-// Added chipped shoulders, dry runner colour and the sheltered water film.
 // Share the woodland pigments with bark and limit glare in wet litter.
 // Broaden wet highlights over porous forest soil and the root collar.
 import { DataTexture, LinearFilter, NodeUpdateType, StorageTexture, Vector3 } from 'three/webgpu'

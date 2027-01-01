@@ -1,9 +1,10 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Check the linked renderer files and both standalone soil exports.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Plane, Raycaster, Vector3 } from 'three'
@@ -25,13 +26,19 @@ test('the comparison catalogue and import map cover the packaged surfaces and lo
   const html = await readFile(new URL('index.html', page), 'utf8')
   const { imports } = JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)[1])
   for (const [module, path] of Object.entries(imports)) {
-    assert.equal(import.meta.resolve(module + (module.endsWith('/') ? 'utils/BufferGeometryUtils.js' : '')),
-      new URL(path + (path.endsWith('/') ? 'utils/BufferGeometryUtils.js' : ''), page).href)
+    // Node normally follows the dependency junction. The browser uses
+    // the local URL through the demo server. Both must name the same file.
+    const tail = module.endsWith('/') ? 'utils/BufferGeometryUtils.js' : ''
+    const installed = await realpath(new URL(import.meta.resolve(module + tail)))
+    assert.ok(installed === await realpath(new URL(path + tail, page)), module)
   }
   assert.equal(cases.length, new Set(cases.map(c => c.id)).size)
   assert.deepEqual(cases.filter(c => c.group === 'surface').map(c => c.name), standard.surfaceNames())
   assert.deepEqual(cases.filter(c => c.group === 'preset').map(c => c.name), Object.keys(standard.groundPresets))
-  assert.deepEqual(Object.keys(nodes).sort(), [...Object.keys(standard), 'createFlow', 'createFlowView'].sort())
+  const extra = ['createFlow', 'createFlowView', 'createBeechFloor', 'createMeadowSoil']
+  const expected = new Set([...Object.keys(standard), ...extra])
+  assert.ok(Object.keys(nodes).length === expected.size)
+  for (const name of expected) assert.ok(Object.hasOwn(nodes,name),name)
 })
 
 test('camera pose, projection, lights and drawing groups match before rendering', async () => {

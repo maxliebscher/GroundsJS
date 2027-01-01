@@ -1,4 +1,3 @@
-// Added a check for a ground and camera under moving parents.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, PerspectiveCamera, Scene, Vector3 } from 'three'

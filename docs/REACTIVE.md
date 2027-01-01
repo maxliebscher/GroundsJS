@@ -30,7 +30,7 @@ ground.dispose()
 
 ## Field lab
 
-In a checkout, run `npm install` and `npm run dev`. Open [the field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/). WebGL 2 is required. Start on snow with a short approach path, or reset to clear it. A marked mannequin is included, with cyan on its left and yellow on its right. The example can also run from a static server rooted at the parent of the checkouts.
+Open the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/). To run it locally, use `npm install` and `npm run dev` in a checkout, then open `/examples/reactive/` on the local server. WebGL 2 is required. Start on snow with a short approach path, or reset to clear it. A marked mannequin is included, with cyan on its left and yellow on its right.
 
 | Action | Keyboard or mouse | Standard gamepad |
 | --- | --- | --- |
@@ -128,7 +128,7 @@ Returning over a path restores recent displacement, compaction and film from a f
 
 ### Plain contact interface
 
-Both libraries use metres, seconds and a local ground chart. GroundsJS uses XZ coordinates with Y as height. A host with a different up vector projects its world frame to the chart and maps the answer back. A surface adapter needs just two methods.
+The contact interface uses metres and seconds, with XZ coordinates on the ground and Y as height. A host with a different up vector projects its world frame to the chart and maps the answer back. A surface adapter needs just two methods.
 
 - `surfaceAt(x, z, out)` writes into and returns `out`, or returns `null` for no ground. The sample contains `height`, `normal` as three numbers, `material`, `hard`, `wet`, `cover`, `waterDepth`, `sinkDepth`, `resistance`, `slide` and `grip`. The two depths are positive metres. Map only `waterDepth` to a contact's `depth`. Wetness, cover, resistance, downhill slide tendency and grip are unitless from 0 to 1.
 - `stamp(mark)` applies a contact synchronously. It returns true if the bed changed. Query again to get the new solid support. Both sides borrow records only for the duration of a call.

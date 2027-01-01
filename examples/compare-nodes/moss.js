@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated dry and wet view selection, CPU timings and instance reporting.
 // Apply the release timing limit to every moss pair.
 import { Frustum, Matrix4, PerspectiveCamera, Scene } from 'three'
 import { mossHeights, mossPlots, mossScene } from '../moss-scene.js'

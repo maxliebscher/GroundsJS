@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for three boot impressions and a shallow pool beside the leaf drifts.
 import { createGrounds } from '../height.js'
 import { transition } from '../transition.js'
 import { createWays } from '../ways.js'

@@ -1,8 +1,8 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to exercise node moss as a consumer through the package export map.
 // Cover static paving wear and the new local bark samples.
+// Check the public soil options, reusable sample and factory-specific results.
 import * as GL from 'groundsjs'
 import * as G from 'groundsjs/nodes'
 import { createGrounds } from 'groundsjs/height'
@@ -18,6 +18,33 @@ declare const gpu: WebGPURenderer
 declare const gl: WebGLRenderer
 declare const textures: G.GroundTextures
 const camera = new PerspectiveCamera()
+const site: G.SoilOptions = { seed:41, height:(x,z)=>.15*Math.sin(x+z), outcrops:[] }
+const forest: G.BeechFloorOptions = { ...site, season:'summer', shade:(x,z)=>Math.sin(x+z)**2 }
+const meadowOptions: G.MeadowSoilOptions = { ...site, cut:'long', size:[24,30], centre:[1,0], drought:true }
+const beech = G.createBeechFloor(forest)
+const meadow = G.createMeadowSoil(meadowOptions)
+const beds: G.SoilGround[] = [beech, meadow]
+for (const bed of beds) bed.update(camera)
+const out: Partial<G.SoilSample> = {}
+const litter = beech.surfaceAt(0,0,out)
+const beechName: 'beechFloor' | undefined = litter?.name
+const noCracks: 0 | undefined = litter?.crackExposure
+const footing: 'leaves' | 'wood' | 'stone' | undefined = litter?.material
+const grass: G.SoilSample<'meadowSoil'> | null = meadow.surfaceAt(0,0,out)
+const soilKind: 'earth' | 'wood' | 'stone' | undefined = grass?.kind
+const terrainHeight: number | null = meadow.at(4,5)
+const soilMaterial: MeshStandardNodeMaterial = meadow.mesh.material
+meadow.setWetness(.41)
+const mean: G.LinearRgb = meadow.meanReflectance
+const moisture: number | undefined = beech.surfaceAt(0,0)?.wet
+// @ts-expect-error leaf season and mowing height are separate choices
+G.createMeadowSoil({ cut:'summer' })
+// @ts-expect-error drought applies only to meadow soil
+G.createBeechFloor({ drought:true })
+// @ts-expect-error soil beds use the node entry
+GL.createBeechFloor()
+meadow.dispose()
+beech.dispose()
 const options: GL.CreateSurfacesOptions = {
   layers: ['sand', { surface: 'lawn', mask: (x, z) => x + z }],
   living: { cavities: false, wetness: true, reveal: true },

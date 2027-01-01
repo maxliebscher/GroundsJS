@@ -7,7 +7,7 @@ import {swellNoise} from '../../src/surfaces/base.js'
 import {pitch,laneWidth,roadLength,roadZ,roadPhase,fairing,wrap,stations,ease} from '../../tools/story.mjs'
 
 const sin=Math.sin,tau=Math.PI*2
-// Changed the middle span to carry a shallow grade under the level rail.
+// The middle span slopes gently under the level rail.
 export function grade(x) {
   const p=roadPhase(x),a=tau*p/roadLength
   return (.103*sin(a)+.039*sin(3*a+.93))*(1-.8*fairing(p))

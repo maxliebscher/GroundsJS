@@ -520,7 +520,7 @@ function trail(name, title) {
       `
         : frozen
           ? `
-        // Changed slush to retain translucent grains over saturated fines.
+        // Slush retains translucent grains over saturated fines.
         float melt=smoothstep(.29,.64,bakedPixel.a+.16*(grit.g-.5));
         float thawed=smoothstep(.45,.77,bakedPixel.a+.12*(stain.b-.5));
         vec3 fines=vec3(.083,.059,.044)*(.54+.83*grit.r);

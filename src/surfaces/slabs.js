@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated joint filling beneath the moss crust.
 // Pass the local bevel and existing grain samples to the node finish.
 import { hash4 } from '../hash.js'
 import { box, floor, min, mix, reliefGLSL, smooth } from './base.js'

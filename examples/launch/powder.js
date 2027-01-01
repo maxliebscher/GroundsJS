@@ -41,7 +41,7 @@ export function powder(scene,uniforms) {
     cloud.visible=[0,2,6,10,13].includes(id)
     if(!cloud.visible) return
     let i=0
-    // Changed the spray to use one cloud per impact, with a stable take seed.
+    // Each impact has one cloud with a repeatable seed.
     for(const m of q.marks){
       const t=(q.frame-m.frame)/60
       if(t<0||t>.71) continue
