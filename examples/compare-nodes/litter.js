@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to isolate litter from the node-only forest bed.
 // Fixed metre distances to the same patch. The three intermediate views
 // straddle the two mesh changes and the transition to bed pigment.
 import { Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene } from 'three'

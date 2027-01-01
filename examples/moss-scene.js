@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to share the same fixed habitats, camera and seed with the moss demo.
-// Updated oak contact, worn strips and exposed joints for the paving and tree studies.
 // The oak shares the woodland litter and shoots. Its bark uses no cover mesh.
 import {
   Color, DirectionalLight, DoubleSide, HemisphereLight, Mesh, PerspectiveCamera, Scene,

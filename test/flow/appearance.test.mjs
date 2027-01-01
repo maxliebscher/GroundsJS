@@ -1,4 +1,3 @@
-// Added a regression test for large display grids.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compareDepth } from '../../examples/flow/compare.js'

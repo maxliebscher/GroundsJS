@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to pack the node moss leaves beside the litter maps.
 // Rasterise the settled footprints once for contact shade and distant colour.
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Vector4 } from 'three'
 import { ownerOf } from '../ownership.js'

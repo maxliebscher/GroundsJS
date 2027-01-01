@@ -21,13 +21,12 @@ export function roll() {
   for(const shot of shots) {
     const land=profile(shot)
     if(shot.from===0) spin.setFromAxisAngle(axis.set(0,1,0),.82)
-    // Changed the two cuts after the new paths to preserve the established
-    // seam positions in the following shots, independent of travel distance.
+    // Fix the seam orientation at these cuts regardless of travel distance.
     if(shot.name==='mud') spin.set(-.386189866,-.159017761,.809583386,-.412486947).normalize()
     if(shot.name==='clay') spin.set(.734206989,-.193791797,-.162139220,-.630155306).normalize()
     for(let i=0;i<shot.frames;i++) {
       const f=shot.from+i, b=ballAt(f)
-      // Changed the release to a gentle topspin, then roll by distance.
+      // Apply topspin in flight, then roll by distance.
       if(shot.name==='pack'&&i>packBeats.release) {
         if(i<=packBeats.land) {
           axis.set(stop.z-ballLanding.z,0,ballLanding.x-stop.x).normalize()
@@ -38,7 +37,7 @@ export function roll() {
         const shake=Math.sin(28*(s-1.82))*Math.sin(Math.PI*Math.min(1,Math.max(0,(s-1.82)/.51)))**2
         spin.setFromEuler(new Euler(.25*Math.sin(3*s)*Math.min(1,Math.max(0,s-1)),.64,.188*shake))
       } else if(i) {
-        // Changed each cut to carry the spin without rolling across the edit.
+        // Carry the spin across cuts without rolling through the gap.
         advance(spin,ballAt(f-1),b,contactField(land,shot,i/fps))
       }
       attitude.push(spin.clone())

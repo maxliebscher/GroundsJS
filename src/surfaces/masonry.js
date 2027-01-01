@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to share the cobble finish with an irregular, unlined stone bed.
 import { flagDebris } from './flag-debris.js'
 import { flagSites } from './flag-sites.js'
 import { castGLSL, seamMoss, concreteFinish, polishedFinish, washedFinish, cornerFault, slabLevel } from './cast.js'

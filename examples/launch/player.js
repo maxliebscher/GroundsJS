@@ -12,7 +12,7 @@ import {fps,frames,sample,shotAt} from '../../tools/story.mjs'
 const $=id=>document.getElementById(id)
 const params=new URLSearchParams(location.search), clean=params.has('clean')
 const film=window.film, main=document.querySelector('main')
-// Changed startup to gate every frame, including direct seeks, on Inter Tight.
+// Even a direct seek needs the bundled font before the first frame.
 const [textures]=await Promise.all([loadTextures(),loadType()]).catch(error=>{
   film.failure=error.message
   $('problem').textContent=film.failure

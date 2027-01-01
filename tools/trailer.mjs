@@ -46,8 +46,7 @@ export function marksCSV(){
     [frame,ground,foot,Number(force.toFixed(5)),shotAt(frame).name].join(','))
   return ['frame,ground,foot,force,shot',...lines,''].join('\n')
 }
-// Changed the cue export to include an exact audio position as well as
-// the compact five-column list used by existing mixes.
+// The full cue sheet includes the exact audio sample for each impact.
 export function cueSheetCSV(){
   const rows=impacts.map(({frame,ground,foot,force,kind})=>{
     const timecode=[Math.floor(frame/(60*fps)),Math.floor(frame/fps)%60,frame%fps]

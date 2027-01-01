@@ -61,11 +61,11 @@ export function profile({name,surface}) {
 }
 
 export function field(shot) {
-  // Changed the track roll independently of the fixed type bed.
+  // The track rolls independently of the fixed type bed.
   const mid=shot.name==='pack'?0:shot.name==='track'?.01:ballAt(shot.from+shot.frames/2).x
   const grounds=profile(shot)
   if(['play','run'].includes(shot.name))return {mid,map:null,at:grounds.at,normal:grounds.normal}
-  // Changed the thaw to retain the full survey below the snow and water.
+  // Keep the entire terrain under the snow and water as the field thaws.
   const track=shot.name==='track',mud=shot.name==='mud',thaw=shot.name==='thaw'
   const width=thaw?768:track?704:512, height=thaw?512:track?464:256, stride=track?2:1
   const data=new Uint16Array(width*height*stride), sample={}

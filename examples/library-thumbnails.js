@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added helpers for the library's prebuilt thumbnail catalog.
 
 export function thumbnailSlug(value) {
   return String(value)

@@ -1,7 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed baked pigments to use linear colour samples.
+// Baked pigments use linear colour samples.
 import { debris, fragmentFinish } from './earth-debris.js'
 import { smooth, swellNoise as noise } from './base.js'
 import { baked, pigment } from './bake.js'

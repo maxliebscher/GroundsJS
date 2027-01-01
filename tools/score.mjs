@@ -45,7 +45,7 @@ function mixer(duration) {
   function finish(master=false) {
     let a=0,b=0,dcL=0,dcR=0
     const l1=round(.0521*SR),r1=round(.0723*SR),l2=round(.1037*SR),r2=round(.1389*SR)
-    // Changed the guide cues to read the film clock. The delivered mix is external.
+    // Guide cues use the film clock.
     const stop=cue('pack')/fps,first=snowBeats.shoe/fps,roll=snowBeats.roll/fps
     for(let i=0;i<N;i++){
       a+=.29*((i>=l1?sendR[i-l1]*.72:0)+(i>=l2?sendL[i-l2]*.49:0)-a)

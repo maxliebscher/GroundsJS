@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated the controls and parked the render loop while the view is still.
 import * as T from 'three'
 import { onDemand, redrawOnRestore } from './frames.js'
 import { bedFragments } from './depth-breakout.js'

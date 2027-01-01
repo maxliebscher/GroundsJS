@@ -134,28 +134,6 @@ registerSurface({
 
 ## Cost
 
-These reference times predate the material refinements. `lab.tempo()` measured the extra GPU time for the ground at 2560 × 1440 on an RTX 3080 Laptop. Values are median milliseconds over 24 frames, with the 90th percentile in brackets. Other applications shared the GPU.
-
-| Surface | high near | high eye level | medium eye level | low eye level |
-| --- | --- | --- | --- | --- |
-| Gravel | 1.68 (3.31) | 1.15 (1.60) | 0.90 (0.91) | 0.79 (0.80) |
-| Wheel tracks | 1.43 (1.45) | 1.20 (1.20) | 2.30 (3.42) | 1.41 (2.62) |
-| Lawn | 1.07 (1.67) | 1.49 (2.10) | 0.84 (1.40) | 0.46 (0.86) |
-| Flower bed soil | 0.27 (0.27) | 0.24 (0.25) | 0.24 (0.24) | 0.53 (1.04) |
-| Stone slabs | 0.98 (1.91) | 0.85 (1.00) | 0.45 (0.80) | 1.06 (1.09) |
-| Cobblestones | 1.16 (2.10) | 0.73 (0.73) | 1.09 (1.10) | 1.01 (1.18) |
-| Planks | 1.81 (1.82) | 1.67 (1.69) | 1.59 (1.63) | 1.67 (2.14) |
-| Parquet | 1.59 (1.86) | 1.02 (1.56) | 1.30 (1.55) | 1.01 (1.04) |
-| Tread plate | 1.29 (1.31) | 1.13 (1.14) | 1.14 (1.58) | 1.13 (1.25) |
-| Poured asphalt | 1.01 (1.01) | 0.97 (0.98) | 0.31 (0.32) | 0.31 (0.32) |
-| Rammed earth | 0.39 (0.62) | 0.34 (0.35) | 0.35 (0.86) | 0.34 (0.35) |
-| Sand | 0.56 (0.87) | 0.47 (0.47) | 0.34 (0.34) | 0.32 (0.33) |
-| Blend: courtyard, three layers | 1.50 (2.58) | 2.41 (2.54) | 0.63 (0.63) | 0.57 (0.88) |
-| Blend: beach walk | 0.75 (1.05) | 0.92 (1.35) | 0.50 (0.50) | 0.45 (0.71) |
-| Blend: terrace | 1.07 (1.07) | 0.97 (0.98) | 0.39 (0.64) | 0.77 (0.78) |
-
-Several rows are no faster on the lower levels. The clock of the graphics chip was not fixed, so these runs cannot rank the levels against each other.
-
-Measured later in one separate run at eye level on the high level (20 frames, same graphics chip, other work running): park path 3.72 (4.03), the same view in version 0.2.0 3.76 (4.04), old lawn 4.33 (4.58), planting from afar 4.21 (4.79), hall with lanes and dust 1.38 (1.63), fountain rim 1.45 (1.70), floorboards 1.21 (1.46). Compare these values with each other, not with the table.
+Choose a surface, view and quality in the [surface lab](https://maxliebscher.github.io/GroundsJS/examples/), then run `await lab.tempo(24)` in the console. The lab measures 24 frames with the ground hidden and 24 with it visible, after five warmup frames per group. It subtracts the median hidden-frame time from the visible median and 90th percentile. The result is in milliseconds, or `null` if WebGL 2 timer queries are unavailable. Keep the viewport, camera and quality fixed when comparing surfaces.
 
 `lab.parity(name)` compares `depth()` in JavaScript with the shader at 16,384 points. The analytic checks cover raked soil, slabs, cobbles, planks, floorboards, tread plate, sand, tilth and puddle ice. The CPU and GPU comparison limit is 0.1 mm.

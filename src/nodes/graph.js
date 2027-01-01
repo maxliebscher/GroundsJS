@@ -1,7 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to share immutable literals and avoid expanding repeated sampling functions.
+// Share immutable literals to avoid expanding repeated sampling functions.
 // Instantiate a recipe on the current TSL stack. Only the called functions
 // and enabled branches contribute nodes. Surface is a set of independently
 // addressable TSL locals so out/inout work across both backends.

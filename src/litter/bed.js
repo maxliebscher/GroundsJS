@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Corrected the pale beech swatch and bounded the pigment of fallen leaves.
 import { Color } from 'three'
 import { ownerOf } from '../ownership.js'
 import { finite } from '../validation.js'

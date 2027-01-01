@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated root hits to reuse the supplied normal.
 // Bin the projected triangles once. A vertical query returns the highest
 // crossing above the substrate, without turning loose litter into solid steps.
 export function rootFooting(ground, geo, end, cx, cz) {

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added checks for returns the shader inliner cannot preserve.
 // Read the small expression and control-flow vocabulary used by GroundsJS.
 // This is deliberately closed: no eval, driver shader strings or general GLSL
 // extensions. In particular a new declaration, directive or loop must be

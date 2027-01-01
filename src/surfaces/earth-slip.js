@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to share folded edges with undermined surfaces.
 import { BufferGeometry, Float32BufferAttribute, Mesh, DoubleSide } from 'three'
 import { swellNoise as noise } from './base.js'
 

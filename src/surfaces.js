@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 // Allow an attached study to reserve its visible geometry before allocating shoots and litter.
-// Updated camera transforms and triangle accounting for moss draws.
 // Count active forest litter and skip tiles that cannot fit a complete piece.
 import { snowCrystals } from './surfaces/snow.js'
 import { siteFields } from './surfaces/history.js'

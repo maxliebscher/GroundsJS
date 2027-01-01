@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated moss support and lighting on woodland slopes.
-// Modified the node finish for narrow joints, wet gaps and wet ground around bark.
 // Share the pine bed with host trees without packing a second root field.
 import { qualitySettings } from './quality.js'
 import { grainTexture } from './snow/habits.js'

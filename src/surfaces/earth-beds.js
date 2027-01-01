@@ -175,7 +175,7 @@ const lagGravel = `
 `
 
 const ferricBed = baked('ironMud', 'Iron mud', .018, (x, z) => {
-  // Changed the oxide deposit to a continuous basin with a finer, drier rim.
+  // The oxide deposit forms a continuous basin with a finer, drier rim.
   const grit = noise(x * 19, z * 19, 824)
   const bank = smooth(.29, .55, basin(x, z) + .048 * (grit - .5))
   const colour = bank > .81 ? (grit > .64 ? 0x977453 : 0x785442) : grit > .71 ? 0x724735 : 0x53332a

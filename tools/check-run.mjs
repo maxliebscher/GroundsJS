@@ -52,7 +52,6 @@ export function analyse(samples) {
   if(samples.length!==run.frames)throw Error('Expected '+run.frames+' run frames, found '+samples.length)
   const curves=[samples.map(v=>v.mean),...[0,1,2,3].map(q=>samples.map(v=>v.quadrants[q]))]
   const regions=curves.map(v=>reversals(v))
-  // Changed the light survey to centre each sample on the actual close pass.
   const focus=closeBeds.map(({frame,frames,shoe,paw})=>{
     const start=frame-run.from-frames/2
     const span=curves[0].slice(start,start+frames)

@@ -1,5 +1,3 @@
-// Added a check for the module paths in the exported comparison page.
-// Updated the oak and plant geometry imports checked in the exported studies.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to use one node renderer for both versions of the moss scene.
 import * as THREE from 'three'
 import { WebGPURenderer } from 'three/webgpu'
 import * as grounds from 'groundsjs'

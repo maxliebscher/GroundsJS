@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added checks on the actual demo layout and its original single-kind URLs.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to describe the node-only moss options, bark samples and fields.
 import type { BufferGeometry, Camera, DataTexture, Mesh, MeshStandardMaterial, Object3D, Scene, Vector4 } from 'three'
 import type { MeshStandardNodeMaterial, NodeMaterial, WebGPURenderer } from 'three/webgpu'
 import type * as GL from '../index.js'
@@ -10,6 +9,66 @@ import type { CarriagewayPathPlan, PathBuildResult, LayRoadOptions as BaseLayRoa
 
 export type * from '../index.js'
 export { createSnowSurface } from './snow.js'
+
+export interface SoilOptions {
+  /** Side lengths in metres, up to 64 per side. Defaults to [36,36]. */
+  size?: GL.XZSize
+  /** Local XZ coordinates. Defaults to [0,0]. */
+  centre?: GL.XZPoint
+  /** Safe integer. Defaults to 41. */
+  seed?: number
+  /** Added water in [0,1]. Zero retains the local pore moisture. */
+  wetness?: number
+  /** Added to the relief, in bed metres. */
+  height?: GL.ScalarFunction
+  /** Replace the generated canopy mask. One blocks all direct sunlight. */
+  shade?: GL.FieldValue
+  /** Replaces generated root and stone caps. Pass [] to omit the caps. */
+  outcrops?: readonly GL.Outcrop[]
+}
+export interface BeechFloorOptions extends SoilOptions {
+  /** Defaults to autumn. */
+  season?: 'summer' | 'autumn'
+}
+export interface MeadowSoilOptions extends SoilOptions {
+  /** Defaults to mown. */
+  cut?: 'mown' | 'long'
+  /** Permit cracks in exposed dry soil. Off by default. */
+  drought?: boolean
+}
+export type SoilName = 'beechFloor' | 'meadowSoil'
+export interface SoilSample<Name extends SoilName = SoilName> extends GL.SurfaceSample {
+  name: Name
+  kind: 'stone' | 'wood' | (Name extends 'beechFloor' ? 'leaves' : 'earth')
+  material: SoilSample<Name>['kind']
+  depth: 0
+  /** Fractional moss cover. */
+  moss: number
+  /** Direct light admitted by the shade field. */
+  sun: number
+  /** Tendency to retain litter or dead grass. */
+  drift: number
+  /** Suitability for cracks, zero unless meadow drought is enabled. */
+  crackExposure: Name extends 'beechFloor' ? 0 : number
+}
+export interface SoilGround<Name extends SoilName = SoilName> {
+  group: GL.Ground['group']
+  mesh: Mesh<BufferGeometry, MeshStandardNodeMaterial>
+  /** Linear, dry, area-weighted colour before lighting. */
+  readonly meanReflectance: GL.LinearRgb
+  /** Local terrain height in metres, including outcrops. Null outside the bed. */
+  at(x: number, z: number): number | null
+  /** Local sample. Fills out when supplied. Null outside the bed. */
+  surfaceAt(x: number, z: number, out?: Partial<SoilSample>): SoilSample<Name> | null
+  setWetness(value: number): void
+  /** Call after positioning the camera and before compiling or drawing. */
+  update(camera: Camera): void
+  /** Detach the group and release its geometry, materials and maps. */
+  dispose(): void
+}
+export function createBeechFloor(options?: BeechFloorOptions): SoilGround<'beechFloor'>
+export function createMeadowSoil(options?: MeadowSoilOptions): SoilGround<'meadowSoil'>
+
 export type SnowSurface<M extends MeshStandardNodeMaterial = MeshStandardNodeMaterial> = GL.SnowSurface<M, WebGPURenderer>
 export type * from '../flow/index.js'
 export { createFlow } from '../flow/index.js'

@@ -112,7 +112,7 @@ Relief shadows follow one sun. Match `setSun` to the scene's directional light. 
 
 ## Build a ground in a worker
 
-A large ground with weather takes hundreds of milliseconds of field, atlas and litter work. `groundsjs/worker` does it beside the page. Options hold functions, which cannot be sent to a worker, so put them in a module that both sides import.
+Use `groundsjs/worker` to build fields, atlases and litter off the main thread. Options can include functions, which cannot be sent to a worker. Define them in a module that both sides import.
 
 ```js
 // yard.js
@@ -154,6 +154,27 @@ The ground is the same one, byte for byte. If the worker cannot start or throws,
 On a single `forestFloor`, the `forest`, `autumn` and `mulch` beds include a layer of old leaves. Its colour and surface normals follow the hollows, worn paths and obstacles. It adds no meshes. For a cheaper forest with flat silhouettes, pass `litter: { bakedOnly: true }` to `createSurfaces` or `bakedOnly: true` to `createLitter`.
 
 Placement and `bakedOnly` are fixed at construction. Pass `wetness` from 0 to 1 or call `setWetness(value)` to darken and flatten the leaves. Call `update(camera, seconds)` before rendering. Three mesh levels blend into the baked ground colour with distance. Footing queries still return the supporting ground or root. Call `dispose()` when done.
+
+## Beech floor and meadow soil
+
+Import `createBeechFloor(options)` or `createMeadowSoil(options)` from `groundsjs/nodes`. Each constructs one `SoilGround` synchronously, including the distant colour projection. Construction cost grows with area. Keep the instance while moving the camera or changing wetness.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `size`, `centre` | `[36, 36]`, `[0, 0]` | Side lengths up to 64 m each and the local XZ centre |
+| `seed` | `41` | A safe integer for repeatable relief and placement |
+| `height(x, z)` | Zero | Extra height in metres, added to the bed relief |
+| `shade` | Filtered canopy in the wood, open sky in the meadow | A number or function of XZ from 0 to 1. One blocks direct sun. A supplied field replaces the generated mask. |
+| `outcrops` | Roots and stones in the wood, none in the meadow | An array of `Outcrop` records in bed coordinates. An empty array removes the generated outcrops. |
+| `wetness` | `0` | Added water from 0 to 1. Hollows can remain damp at zero. |
+| `season` | `'autumn'` | Beech only. Use `'summer'` for last year's pressed leaves. |
+| `cut`, `drought` | `'mown'`, `false` | Meadow only. Use `'long'` for uncut grass. Drought permits cracks in dry, sunlit patches. |
+
+Add `bed.group` to the scene and call `bed.update(camera)` before rendering, including before the first compile. The group contains the terrain `mesh` and nearby details. `bed.setWetness(value)` changes how much water the surface absorbs. `bed.dispose()` removes the group and releases its resources.
+
+Both queries use bed-local coordinates and return `null` outside the rectangle. `bed.at(x, z)` measures the terrain, including outcrops. Loose leaves and standing blades sit above it. `bed.surfaceAt(x, z, out?)` fills a reusable object or returns a new `SoilSample`. Its `name` is `beechFloor` or `meadowSoil`. The `kind` and `material` fields both report `leaves`, `earth`, `wood` or `stone`. Depth is zero. In addition to height, normal, hardness and wetness it reports `sun`, `moss`, `drift` and `crackExposure` in [0, 1]. Crack exposure measures suitability for cracks. It is zero unless drought is enabled.
+
+`bed.meanReflectance` is the area-weighted dry RGB projection in linear light. Camera angle, daylight, contact shadows, wetness and tone mapping all affect the final picture. See the [rendering and capture notes](NODES.md#beech-floor-and-meadow-soil).
 
 ## createSurfaceMaterial(options)
 
@@ -246,7 +267,7 @@ const bed = createSurfaces({
 - A single `wildCobbles` layer with living moss uses irregularly spaced stones. Relief, pigment and growth share their boundaries. On both cobble surfaces, high `weather.shade` and `weather.moisture` let short runners bridge the deeper gaps.
 - Use `wear(x, z)` to mark established traffic. An explicit `weather.wear` takes precedence for growth. Cobble cover thins from 0.25 wear and disappears at 0.68. Shoots leave extra space for their tips along a worn edge. The [two worn strips](../examples/moss-scene.js) stay clear when wetness changes.
 - `setWetness(0…1)` changes pigment and sheen across the baked moisture field. It keeps roots, litter and footing fixed. Call `update(camera, seconds)` before drawing after a camera or group change. The visible shoots and their shadows shrink into the filtered bed with distance.
-- High quality on WebGPU adds a close view through the leaves. Medium keeps the filtered canopy and reduces shoot ranks. Low keeps the raised surface and colour. The WebGL 2 backend omits compute relief, close tracing and individual shoot glints. Use `living: { moss: false }` to select the previous bed, or `weather: null` to disable deposits.
+- High quality on WebGPU adds a close view through the leaves. Medium keeps the filtered canopy and reduces shoot ranks. Low keeps the raised surface and colour. The WebGL 2 backend omits compute relief, close tracing and individual shoot glints. Use `living: { moss: false }` to select the classic bed, or `weather: null` to disable deposits.
 
 The node types extend `GroundWeather` and `LivingGroundOptions`. `createSurfaceMaterial` can shade a supplied mesh using the same fields. It leaves geometry and scatter to the caller. Inspect `readField(ground.uniforms.gDeposit.value)` for the cover and rise, and `gWeather` for the local moisture. See the [capture protocol](NODES.md#living-moss).
 

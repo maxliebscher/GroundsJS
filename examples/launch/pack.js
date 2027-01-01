@@ -5,8 +5,7 @@ import * as T from 'three'
 import {hash4} from '../../src/hash.js'
 import {ease,mix,packX,packZ,poster,fps,packBeats,approach,pickupTime} from '../../tools/story.mjs'
 
-// Changed the crane to pivot around the travelling ball, then the snow bed.
-// Allow time for the approach, with the original framing at the lift.
+// The crane pivots around the moving ball, then around the snow bed.
 export function crane(cam,q) {
   const {ball:b}=q, frame=q.frame-q.shot.from, s=pickupTime(q.s)
   const crouch=ease(-approach/fps,1.08,s), stand=ease(1.02,1.92,s)

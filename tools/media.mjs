@@ -7,8 +7,7 @@ import {existsSync,mkdirSync,writeFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {cue,packBeats,frames,fps,roadCount,snowBeats,splash,trackHolds} from './story.mjs'
 
-// Changed the capture directory because the previous cut has the same
-// frame count. Resuming that capture would silently splice two edits.
+// Use a separate directory for each cut. Resuming by frame count alone can splice different edits.
 export const captureDir=process.env.LAUNCH_FRAMES||'output/launch-'+frames+'-sunrise'
 const preview=5.25
 const cover=snowBeats.hit+7, print=snowBeats.shoe+42, splashStill=splash-cue('rain')+6

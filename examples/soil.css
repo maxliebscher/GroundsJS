@@ -1,0 +1,31 @@
+/* GroundsJS, https://github.com/maxliebscher/GroundsJS
+   SPDX-FileCopyrightText: 2026 Max Liebscher
+   SPDX-License-Identifier: Apache-2.0 */
+:root { color-scheme: dark; font: 14px/1.3 system-ui, sans-serif; --ink: #fffaf0; --accent: #f0c183 }
+:root[data-bed="meadow"] { --accent: #d3dd9b }
+body { margin: 0; background: #201f19; color: var(--ink); overflow: hidden }
+canvas { display: block; width: 100vw; height: 100dvh; touch-action: none }
+[hidden] { display: none !important }
+#message, nav { position: fixed; background: #181914ed; box-shadow: 0 3px 20px #0003; border: 1px solid #fff2 }
+#message { top: 50%; left: 50%; transform: translate(-50%, -50%); border-radius: 6px; padding: 1em 1.4em; max-width: 90vw }
+nav { left: 50%; transform: translateX(-50%); bottom: max(18px, env(safe-area-inset-bottom)); width: max-content;
+  max-width: calc(100vw - 42px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 8px 14px; padding: 8px 10px 8px 16px; border-radius: 12px }
+.bed { color: var(--ink); font-weight: 650; text-decoration: none }
+.bed span { margin-left: .4em; color: var(--accent) }
+label, [role="group"] { display: flex; align-items: center; gap: 1px }
+[role="group"] { background: #ffffff0f; border-radius: 6px }
+label { gap: 8px; font-size: 13px }
+input { width: 88px; margin: 0; accent-color: var(--accent); cursor: pointer }
+button { font: inherit; color: inherit; background: transparent; padding: 0 .78em; border: none; border-radius: 6px;
+  min-height: 34px; cursor: pointer; white-space: nowrap }
+button:hover { background: #ffffff1a }
+button[aria-pressed="true"] { color: #242013; background: var(--accent) }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+#hide { display: grid; place-items: center; padding: 0 7px }
+small { color: var(--accent) }
+@media (max-width: 720px) {
+  nav { padding: 7px; gap: 6px; font-size: 13px }
+  .bed { margin: 0 .6em }
+  button { min-height: 38px }
+}

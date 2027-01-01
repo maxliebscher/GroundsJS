@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to carry ordered tractor and car impressions through the height field.
 import { bakeGround } from './grid.js'
 import { tyreProfile } from './tracks.js'
 import { walking, standingPads } from './walking.js'

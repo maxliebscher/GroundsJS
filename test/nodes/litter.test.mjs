@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to isolate the shared forest bed in classic parity checks.
 // Check the pale leaf pigment and the water film on both node backends.
 import test from 'node:test'
 import assert from 'node:assert/strict'

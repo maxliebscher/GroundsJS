@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to combine crustose colonies and joint growth on field panels.
-// Modified to share the folded feather geometry with the node moss bed.
 import { BufferGeometry, Float32BufferAttribute, InstancedMesh, Matrix4, Color } from 'three'
 import { hash4 } from './hash.js'
 import { clamp, smooth, swellNoise } from './surfaces/base.js'

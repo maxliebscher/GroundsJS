@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added the surface lab's planted edges, court, scale reference and contact props.
 import * as T from 'three'
 import { bakeContacts, ploughMaterial } from '../src/index.js'
 import { smooth, swellNoise as noise } from '../src/surfaces/base.js'

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Reduced shadow and multisampling cost at low quality.
 import { fragments } from './earth-fragments.js'
 import { pillows, sulphur } from './earth-vents.js'
 import { puddle, level as waterline } from './earth-puddle.js'

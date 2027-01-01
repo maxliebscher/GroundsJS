@@ -1,8 +1,8 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed the final bed to a metre-scale relief shared by geometry, normals
-// and occlusion. All the light controls refer to the overhead camera.
+// Geometry, normals and occlusion share the same metre-scale relief.
+// The light controls use the overhead camera.
 import * as T from 'three'
 import {packBeats,poster,settleDepth,stop,ease} from '../../tools/story.mjs'
 import {dies,snowDie} from './titles.js'
@@ -183,7 +183,7 @@ export function printSnow(uniforms) {
     update(renderer,q) {
       const frame=q.frame-q.shot.from
       if(frame<=packBeats.rise)return
-      // Changed the cache boundary to follow the last boot and its compression.
+      // Cache the bed once the last boot has finished compressing it.
       const key=Math.min(frame,packBeats.overhead+38)
       if(key===last)return
       dent.value=settleDepth(q.s)

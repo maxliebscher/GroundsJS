@@ -54,6 +54,18 @@ async function verify(dir) {
       try { assert.equal(cover.map.image.width, 64) } finally { cover.dispose() }
     }
   }
+  const nodes = await tool('groundsjs/nodes')
+  const types = await readFile(join(pkg, config.exports['./nodes'].types), 'utf8')
+  const changes = await readFile(join(pkg, 'CHANGELOG.md'), 'utf8')
+  for (const [factory, name] of [['createBeechFloor', 'beechFloor'], ['createMeadowSoil', 'meadowSoil']]) {
+    assert.ok(types.includes('function ' + factory) && changes.includes(factory))
+    const bed = nodes[factory]({ size: [1, 1] })
+    try {
+      const sample = bed.surfaceAt(0, 0)
+      assert.ok(sample?.name === name && sample.height === bed.at(0, 0))
+      assert.ok(bed.meanReflectance.every(v => v > 0 && v < 1))
+    } finally { bed.dispose() }
+  }
   // Resolve the comparison modules as a consumer of the installed tarball.
   // Only the checkout needs the harness. No renderer or device is started.
   const examples = new URL('../examples/compare-nodes/', import.meta.url)

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to check physical solver row order and reconstructor sampling.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Color, MaxEquation, RenderTarget } from 'three/webgpu'

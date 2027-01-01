@@ -48,7 +48,7 @@ Use one view per field. You can move, rotate and uniformly scale the view group.
 
 `createFlowView(flow, renderer)` and the numeric third argument keep the built-in daylight. To light the surface from the scene, use `createFlowView(flow, renderer, { light: 'scene', side: flow.resolution })`. The optional `side` sets the render grid just like the numeric argument. Both backends use the first visible shadow-casting directional light in scene order, falling back to the first visible directional light. They add all ambient lights and up to eight more directional, hemisphere, point or spot lights as diffuse fill. Camera layers apply. If the scene has only an environment map, area lights or no supported lights, the view warns once and uses daylight. A visible light with zero intensity still counts.
 
-WebGL 2 needs EXT_color_buffer_float and OES_texture_float_linear. Without a view the same CPU simulation and queries work headlessly. Keep the output object for repeated probes. Grids, instance buffers, phase fields and scratch vectors are reused. Creating bodies, sources or probes allocates. Three and browser allocations have not been profiled.
+WebGL 2 needs EXT_color_buffer_float and OES_texture_float_linear. Without a view the same CPU simulation and queries work headlessly. Keep the output object for repeated probes. Grids, instance buffers, phase fields and scratch vectors are reused. Creating bodies, sources or probes allocates.
 
 ## Channel and contact model
 
@@ -77,7 +77,7 @@ vec2 uv = vec2(.5) + (localXZ / size) * (1. - 1. / n);
 float y = texture(surfaceMap, uv).r;
 ```
 
-The mesh, floating wood and tracer colour and shadow passes use this same reconstruction (513² at high). Three samples anchor a log at its centre and constrain its slope. This removes the old 48 cm correction cap. Allow for intentional immersion, holding and stack height. Rigid tips can still intersect steep slopes. CPU picking, physics and external objects placed solely with `at` remain approximate. Bed rocks stay on the bed.
+The mesh, floating wood and tracer colour and shadow passes use this same reconstruction (513² at high). Three samples anchor a log at its centre and constrain its slope. Allow for intentional immersion, holding and stack height. Rigid tips can still intersect steep slopes. CPU picking, physics and external objects placed solely with `at` remain approximate. Bed rocks stay on the bed.
 
 ### Rendering and debris
 
@@ -87,4 +87,4 @@ Large capsules use spatial bins with stable contact order. A jam slows wood and 
 
 ## Measurements
 
-Append `&bench` to any link. After pre-roll and six warmups the page averages 30 frames including one fixed step, instance updates, drawing and gl.finish. This includes scheduling and display pacing. For software rendering `&bench&short` uses two warmups and four measured frames. Hardware cost for this revision is unmeasured. The reported D3D11 time under load on a laptop RTX 3080 was 12.81 ms/frame for db4565f. The current 12 ms target needs another hardware run.
+Append `&bench` to any link. After pre-roll and six warmups the page averages 30 frames including one fixed step, instance updates, drawing and gl.finish. This includes scheduling and display pacing. For software rendering `&bench&short` uses two warmups and four measured frames.

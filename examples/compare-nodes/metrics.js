@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to share the unlit-frame check with the moss captures.
 export function compareContacts(a, b) {
   if (!a.length || a.length !== b.length) throw new RangeError('Contact grid sizes differ')
   let max = 0, sum = 0, peakA = 0, peakB = 0

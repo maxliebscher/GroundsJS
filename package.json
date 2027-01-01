@@ -20,7 +20,7 @@
     "./flow": { "types": "./src/flow/index.d.ts", "default": "./src/flow/index.js" },
     "./reactive": { "types": "./src/reactive/index.d.ts", "default": "./src/reactive/index.js" }
   },
-  "files": ["NOTICE", "LICENSE-MEDIA.md", "src", "textures", "docs/*.md", "docs/media/*.webp"],
+  "files": ["NOTICE", "LICENSE-MEDIA.md", "CHANGELOG.md", "src", "textures", "docs/*.md", "docs/media/*.webp"],
   "scripts": {
     "dev": "node tools/serve.mjs",
     "compare:nodes": "node tools/compare-nodes.mjs",

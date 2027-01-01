@@ -1,35 +1,47 @@
 # GroundsJS shader inventory
-<!-- Added the pipeline checks and revised the notes on litter and distant growth. -->
 
 GroundsJS by Max Liebscher, https://github.com/maxliebscher/GroundsJS · Apache-2.0
 
-This is the migration map for the library in `src/`. Paths below are relative to that directory. The [support table](../README.md#webgpu) records which parts can be used from `groundsjs/nodes`. A shader used only by an example is outside the package.
+This is the shader inventory for the library in `src/`. Paths below are relative to that directory. The [support table](../README.md#webgpu) records which parts can be used from `groundsjs/nodes`. A shader used only by an example is outside the package.
+
+## Beech floor and meadow soil
+
+The [two soil factories](API.md#beech-floor-and-meadow-soil) use native node materials. The close view draws fitted meshes and a local contact field. The next two ranges project the same silhouettes at 320 and 192 texels/m. The overhead view uses one terrain draw. Its colour map covers the bed once, with 96 texels/m for integer side lengths up to 42 m and 64 texels/m for larger beds. The meadow measures local colour and exposure with a second sample. At a distance the terrain rises to the average grass canopy. Footing queries still return the soil underneath. The generated beech floor blends into a second litter projection beyond the eye view. It uses the same leaf shapes and seed with coverage determined by slope, shelter and moisture. This adds a 3456 × 3456 RGBA8 texture for the 36 m bed. A fully overhead sample reads that projection directly. Authored outcrops keep the original projection. All distance samples use explicit ground-space texture gradients. The WebGL2 path uses the WebGL backend of `WebGPURenderer`.
+
+For repeatable photographs, use the [beech floor](https://maxliebscher.github.io/GroundsJS/examples/beech.html?season=summer&view=eye&clean=1) or [meadow](https://maxliebscher.github.io/GroundsJS/examples/meadow.html?cut=long&view=eye&clean=1). Choose `season=summer|autumn` or `cut=mown|long`, then `view=close|eye|far`. Both pages accept `seed`, `wet`, `clean=1` and `backend=webgl`. The meadow also accepts `drought=1`.
+
+The demos prepare a window around the selected view in a module worker. If the worker fails, the page builds the same data itself. Looking past that area expands the bed and reuses the fine textures. The [public factories](API.md#beech-floor-and-meadow-soil) build the entire requested area synchronously.
+
+Wait for `document.documentElement.dataset.ready === 'yes'` and the selected `canvas.dataset.ready` such as `long-eye`. A view change clears readiness until the visible meshes have compiled and the frame has drawn. Add `meter=1` to read encoded colour statistics as JSON from `canvas.dataset.colour`. The meter copies pixels only when requested. The pages draw on demand.
+
+The first load prints milliseconds to the console and saves them as JSON in `canvas.dataset.load`. On the Performance timeline, filter for `soil:` to see build, worker tasks, textures, meshes, compile and first draw. Some stages overlap. The `firstPicture` value runs from navigation to the first render submission. The `navigation` value ends at the capture signal on the next animation frame. Neither measures display latency.
+
+To measure a view, append `&gpu=1` to either photo link. This fixes the drawing buffer at 2560 × 1440. After the capture is ready, the page skips six warm-up draws and takes the median of 31 valid render timestamps. It prints the result in the console and sets `canvas.dataset.gpuMs` to milliseconds or `unavailable`. Wait for that separate value when recording results. The sample run stops after reporting. Changing the view or wetness cancels the old run and starts a fresh one. The result covers the GPU render passes, excluding loading, compilation, CPU updates and presentation.
+
+From the checkout, measure CPU setup with Node or draw a reference picture without opening a browser.
+
+```sh
+node --max-old-space-size=2500 tools/soil-profile.mjs long eye --time
+node --max-old-space-size=2500 tools/soil-preview.mjs mown eye,far --window --layers
+```
+
+The profile runs one view with the demo worker. Add `--full` for the synchronous 36 m bed. Omit `--time` to count samples, texels and instance bytes without measuring durations. Node excludes page delivery, shader compilation and GPU work. In the preview, `--window` selects the demo loading path. Omit it for a full bed.
+
+Choose `autumn`, `summer`, `long` or `mown`. The comma-separated camera list also accepts `close`. Look in `output/soil-qa/` for the 1920 × 1080 PNGs. Use `--label=before` to keep a comparison set. The layer image records which geometry won each depth test. The centre statistics cover the middle 960 × 540 pixels. Projected grass area counts overlapping blades individually. The tool uses the study cameras, visible meshes and generated maps. Shading is approximate and it cannot measure GPU time.
 
 ## Living moss
 
-Open [the study](../examples/moss.html) for the forest floor, a tree foot, slab joints and cobble gaps. Each view shares its geometry, seed and camera path with the capture tool. The older scenery studies remain available in the habitat menu. See [API controls](API.md#living-moss) for masks, wind and wetness.
+Open [the study](../examples/moss.html) for the forest floor, a tree foot, slab joints and cobble gaps. Each view shares its geometry, seed and camera path with the capture tool. The habitat menu also lists scenery studies. See [API controls](API.md#living-moss) for masks, wind and wetness.
 
 ```sh
 node tools/compare-nodes.mjs --moss
 ```
 
-Open the printed `output/nodes/<time>/index.html`. The full run saves **64 pairs**. Each backend draws four plots at 0.3, 1.5, 4 and 10 metres, once dry and once at wetness 0.78. Each side has a 1920 × 1080 frame and an eight-step strip of native crops. In `report.json`, `before` is the local main snapshot `a845bbe` and `after` is the working tree. Git supplies the snapshot from local objects without a checkout or fetch. Run from a clone containing that commit.
+Open the printed `output/nodes/<time>/index.html`. The full run saves **64 pairs**. Each backend draws four plots at 0.3, 1.5, 4 and 10 metres, once dry and once at wetness 0.78. Each side has a 1920 × 1080 frame and an eight-step strip of native crops. In `report.json`, `before` is the reference commit and `after` is the working tree. The reference commit set by `mossReference` in [the report tool](../tools/moss-report.mjs) must be present in the local Git history.
 
-- At 0.3 m inspect the thinning fringe, folded leaves, scattered capsules and exposed stone. Look for overlapping scale tips on the fallen cones. Compare dry tips and wet beads in the same patch.
-- At 1.5 m inspect the three growth forms and root contact. Check the strips at native size for moving seams or popping silhouettes. The wet forest lists the shoot draws and triangles at the centre pose. Compare `shoots.hidden` and `shoots.visible` for a separate timing pair with the litter budget held fixed.
-- At 4 m check that the surface still carries the shape of the bed. At 10 m the forest and paving cameras look straight down across 9.6 m. The tree camera looks across the paths at an angle so the trunk continues out of frame.
+Compare silhouettes, seams and popping at native size.
 
-The [oak study](../examples/moss-tree.js) fits the soil to the buttress heights and pockets supplied by WeedsJS. Both sides use the same tree and ground inputs. The example uses the pinned development dependency for the oak and the small plantain rosettes between slabs. The package receives plain samples only.
-
-On the oak, check for broken bands of shoots up to about 30 cm above the soil on the weather side. The oak keeps its original bark triangles. A shared leaf atlas and woodland palette colour the furrows between the shoots. At 30 cm, compare the ground left of the trunk with the forest floor. Look for individual needles and crumbs of earth in breaks in the moss.
-
-Compare the same pale beech leaf dry and at 78% wetness. Its grey-beige surface should darken, with a tighter highlight and visible veins. At 1.5 m, check both woodland plots for small reflections in hollows and a broad, dim sheen on the soil between them.
-
-The gallery reports the centre pose after timing. `instances` sums the instance counts of visible batches in the camera frustum, including shoots and both levels of fading litter. `triangles` and draw calls come from the renderer. The ground and the oak contribute triangles without adding instances.
-
-On the slabs, compare the height of the pads with the chipped edges and check that some cuts show dry sand and brown growth. On the cobbles, look for short fans, tilted pads and feathery shoots of different sizes. Shaded gaps should carry longer strips, with dry breaks and two clear wheel paths. Check the survey for repeating courses.
-
-Both sides use one WebGPURenderer per plot. The timer alternates order over 20 batches per side. **Each pair allows up to +0.1 ms at p95** on either backend, except the tree foot on the WebGL 2 fallback with +0.2 ms. Its soil detail costs up to 0.15 ms there at 0.3 and 1.5 m on an RTX 3080 Laptop GPU. The check compares the two GPU frame times at the 95th percentile for that view. It reports CPU submission separately. A first draw over 200 ms after compilation, missing timestamps, missing images, blank frames or a lit result with the lights off fail the check. The image difference is descriptive because the bed changes. The common catalogue, litter and living comparisons keep `living.moss` off to isolate the features shared with the classic entry.
+Both sides use one WebGPURenderer per plot. The timer alternates order over 20 batches per side. **Each pair allows up to +0.1 ms at p95** on either backend, except the tree foot on the WebGL 2 fallback with +0.2 ms. The check compares the two GPU frame times at the 95th percentile for that view. It reports CPU submission separately. A first draw over 200 ms after compilation, missing timestamps, missing images, blank frames or a lit result with the lights off fail the check. The image difference is descriptive because the bed changes. The common catalogue, litter and living comparisons keep `living.moss` off to isolate the features shared with the classic entry.
 
 Use `--only changed` to keep the three nearer forest heights, slabs at 1.5 m and the other close-ups. Use `--only forestFloor` for just the six forest pairs per backend. Both filters keep the same limit and reference. Use `--backend webgpu` or `--backend webgl` to isolate one backend.
 
@@ -37,7 +49,7 @@ Use `--only changed` to keep the three nearer forest heights, slabs at 1.5 m and
 
 The CPU deposit supplies the height, coverage, litter placement and foot support. On WebGPU, a TSL compute pass reads four diagonal heights and an up-sun blocker into a single filtered slope, hollow and shadow map. It runs on first use and after the deposit, local sun or device changes. Wetness changes reuse it. Active depth pages supply their own relief. The WebGL 2 fallback keeps the same displaced mesh and TSL colour graph and omits the compute pass, close leaf tracing and individual shoot glints.
 
-Above 8.5 m the default woodland switches to its coarse grid. It returns below 8 m. A second packed image on the CPU joins neighbouring crowns across shallow hollows and softens contact shading. It preserves differences in colour between colonies and thins the outer 10–20 cm into scattered shoot tips. The distant tips use the filtered bed texture. Switching grids uploads the selected image once and refreshes the relief. The shader, texture count and physical footing stay the same. At 10 m look for dry, olive and fresh crowns and litter showing between the last shoots.
+Above 8.5 m the default woodland switches to its coarse grid. It returns below 8 m. A second packed image on the CPU joins neighbouring crowns across shallow hollows and softens contact shading. It preserves differences in colour between colonies and thins the outer 10–20 cm into scattered shoot tips. The distant tips use the filtered bed texture. Switching grids uploads the selected image once and refreshes the relief. The shader, texture count and physical footing stay the same.
 
 The litter budget rounds down to the last complete piece and hides tiles that cannot fit one. A fallen woodland cone has a woody core and 26 overlapping scales, totalling 120 triangles.
 
@@ -140,21 +152,21 @@ The CPU solvers, height queries, mesh builders, generated textures, layer bakes,
 
 ## Parity notes
 
-The published baseline passed all 500 pairs on an RTX 3080 Laptop with Chrome 159 and Three r187. Each backend covered 125 scenes in a close view at high quality and a plan view at medium quality. These numbers predate the [material refinements](SURFACES.md#material-refinements).
+The two runs below compare 125 scenes on each node backend, giving 500 image pairs. The first uses a close view at high quality and the second uses a plan view at medium quality.
 
-| Node backend | Highest mean absolute RGB error, in sRGB levels out of 255 |
-| --- | --- |
-| WebGPU | 2.732 (ash stripes) |
-| WebGL2 | 0.072 (growth cups) |
+```sh
+npm run compare:nodes
+npm run compare:nodes -- --view plan --quality medium
+```
 
-The node entry remains **experimental** because hardware validation covers one GPU, browser and Three.js revision.
+The node entry is **experimental**. Hardware validation covers one RTX 3080 Laptop GPU with Chrome 159 and Three.js r187.
 
-- **Terrain relief.** An assignment inside a conditional left Three free to restore the raw sprig template before projection. Both the colour and shadow paths now commit a fitted position outside the condition. Rejected sprigs collapse to zero area.
-- **Pebbles and soil.** The WebGL2 fallback inferred an integer input for a byte attribute bound through a floating-point vertex pointer. The adapter expands `fragmentKind` to floats with the same 0, 1 and 2 codes. This affects seven surfaces and five presets. Normalized stone wear still uses its original normalized samples.
-- **Lichen, field panels and honeycomb rock.** ANGLE D3D11 probes reproduced incorrect per-site values when temporaries were declared outside nested searches. On r187 and newer, the GL graph declares each temporary inside the loop. On r185–186 it walks the same nine sites in a single loop where control flow permits.
+- **Terrain relief.** Both colour and shadow passes set the fitted position outside the conditional so Three.js cannot restore the sprig template before projection. Rejected sprigs collapse to zero area.
+- **Pebbles and soil.** The adapter expands `fragmentKind` to floats with codes 0, 1 and 2 to match the WebGL2 vertex pointer. Stone wear uses normalized samples.
+- **Lichen, field panels and honeycomb rock.** Nested searches on ANGLE D3D11 can reuse the wrong site values. On r187 and newer, the GL graph declares each temporary inside the loop. On r185–186 it walks the same nine sites in a single loop where control flow permits.
 - **Leaves and shoots.** Both renderers batch forest litter by shape family. The vertex shader reads the original form from a shared table. Matted leaves share a texture with ground tint and needles. Pressed weather deposits use `leafState`.
-- **Ash stripes and volcanic rock.** In isolated ANGLE D3D11 tests a selected tint multiplied by itself after a nested search produced the unsquared value. The WebGPU calculation preserved the square. The original images show darker highlights on ash and a smaller change on volcanic grains. The node entry keeps the shared expression. Changing brightness globally would alter the result on other drivers.
-- **Flow.** Mirroring the solver texture in memory and filtering at `1-v` rounded bilinear weights differently on D3D11. The raw `view.target` now reads back in CPU row order on both backends, starting at minimum Z. When sampling that raw target through TSL on the WebGL2 backend, flip the UV's Y component to cancel Three's automatic render-target conversion. For visible contact, use `view.surfaceMap` with ordinary TSL coordinates as before.
+- **Ash stripes and volcanic rock.** ANGLE D3D11 can leave a tint unsquared after a nested search. WebGPU preserves the square, so the two backends can differ in highlight brightness.
+- **Flow.** The raw `view.target` reads back in CPU row order on both backends, starting at minimum Z. When sampling that target through TSL on WebGL2, flip the Y component of the UV coordinates to cancel the automatic render-target conversion in Three.js. For visible contact, use `view.surfaceMap` with ordinary TSL coordinates.
 
 ## Measurement
 
@@ -192,7 +204,7 @@ These are regression limits. To enforce a single RGB limit across the entire cat
 
 For raked soil, slabs, cobbles, planks, floorboards, tread plate, sand, tilth and puddle ice, `heights` also compares both shader depth functions against the shared CPU query and each other. It uses the surface lab's 128 × 128 lattice at 0.0137 m spacing, reporting mean and maximum absolute error in metres and the fraction over 0.1 mm. Flow cases compare the two renderers' simulation depth and reconstructed visible elevation after eight fixed ticks. The contact case compares the shade beneath two asymmetric instances at every texel centre. Other surfaces use the shared mesh or field data and the image comparison.
 
-All required height and contact checks passed in the verified run. For a failing grid, `worst.index` is the row-major sample index with minimum Z first. The two values follow the order in the comparison name.
+For a failing grid, `worst.index` is the row-major sample index with minimum Z first. The two values follow the order in the comparison name.
 
 ## Performance
 
@@ -242,21 +254,11 @@ scene.add(ground.group)
 // Continue to call ground.update and depth.update as the camera moves.
 ```
 
-On Three r187 with Dawn's validation backend, the first visible relief draw requested three new pipelines after page-only preparation and one after preparing the view. A fresh renderer still needs its output pass. Preparation moves work ahead of display. The benchmark keeps the two compilation steps separate.
+A fresh renderer still needs its output pass after preparation. The benchmark reports the two compilation steps separately.
 
-The updated graph shares immutable numeric literals within each stage. Repeated height, gradient and packed-bed reads use typed TSL functions with the same expressions as the classic materials. The current layer's gradients travel as arguments. Each material retains its own live uniforms. Equal recipes can reuse Three's programs without sharing wetness, maps or other instance state.
+The graph shares immutable numeric literals within each stage. Repeated height, gradient and packed-bed reads use typed TSL functions with the same expressions as the classic materials. The current layer's gradients travel as arguments. Each material retains its own live uniforms. Equal recipes can reuse Three's programs without sharing wetness, maps or other instance state.
 
-Offline comparison against `0071df0` used Three r187's synchronous shader builders with the [Node test fixtures](../test/nodes/build.mjs). Each sample summed one build per material and vertex layout in the visible scene. After two warmups, the order alternated for 16 GLSL and 12 WGSL samples per version. These are local median **shader generation** times in milliseconds, excluding GPU pipelines, rendering and the separate height page.
-
-| Scene | GLSL before | GLSL after | WGSL before | WGSL after |
-| --- | ---: | ---: | ---: | ---: |
-| Gravel | 52 | 49 | 42 | 41 |
-| Tractor track | 74 | 61 | 81 | 69 |
-| Terrain relief | 242 | 185 | 125 | 102 |
-| Reactive snow | 100 | 77 | 73 | 58 |
-| Flow channel | 120 | 108 | 90 | 85 |
-
-Cold linking dominated the main relief program in a separate standalone ANGLE D3D11 software probe. Six alternating compile-and-link trials showed essentially unchanged CPU cost (about 1.83 s per version). That probe cannot predict Chrome's driver cache or NVIDIA pipeline latency. Inspect each hardware trial's `compilation` and `setupCompilation` alongside the wall times.
+Compare `compilation` and `setupCompilation` with the wall times to distinguish shader generation from driver work.
 
 ## Local checks
 

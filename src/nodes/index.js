@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated first-frame matrix synchronization for packed forest shoots.
-// Modified to select the hand-set cobble bed for node moss.
 // Share the wear map with moss when the host supplies a custom climate.
 import { createSurfaces as surfaces } from '../surfaces.js'
 import { createGround as baseGround } from '../ground.js'
@@ -28,6 +26,7 @@ export { loadTextures } from '../textures.js'
 export { QUALITY } from '../quality.js'
 export { createGrounds } from '../height.js'
 export { createSnowSurface } from './snow.js'
+export { createBeechFloor, createMeadowSoil } from './soil.js'
 export { createGroundDepth } from './depth.js'
 export { bakeContacts } from './contacts.js'
 export { createDeformation } from '../reactive/field.js'

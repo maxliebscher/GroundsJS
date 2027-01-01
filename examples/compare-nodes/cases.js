@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to keep parity comparisons on the common moss baseline.
-// Modified to add isolated controls for the throughput benchmark.
 // Both the interactive comparison and the batch run use this catalogue.
 import {
   BoxGeometry, Color, DirectionalLight, HemisphereLight, InstancedMesh, Matrix4, Mesh,

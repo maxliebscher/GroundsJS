@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Updated coverage for focused moss captures.
 // Check the modified bark and plant inputs in the demo and comparison.
 // Check the release timing limit across plots, backends and view filters.
 // Check the open soil, needle bed and subdued puddles beside the oak.

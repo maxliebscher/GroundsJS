@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Added early checks for bark samples supplied by the host.
-// Updated the camera checks for compacted shoots and varying colony density.
 // Check the seating of forked twigs and the chipped, sandy slab edge.
 // Check independent cone scales, their overlap and triangle cost.
 // Check the footing of all cobble forms and exclude flat bark fragments.
