@@ -161,7 +161,8 @@ export function makeTracks(ground, load) {
     s.origin.copy(root.position)
     root.updateMatrixWorld(true)
   }
-  function reset(mode, history = true) {
+  /** Lays the track step by step, so a shot can be built beside a running one. */
+  function* lay(history = true) {
     ground.clear(); last.clear(); s.time = 0; s.done = false; s.push = 0; s.speed = spec.run ? 0 : spec.speed
     for (const c of contacts) { c.travel = 0; c.sink = sink }
     if (load.station) {
@@ -174,8 +175,9 @@ export function makeTracks(ground, load) {
     const start = spec.start ?? 0, back = history ? piece === 'sledge' ? start - 1.9 : 1.43 * ground.size + spec.behind + 0.3 : 0
     let d = start - back
     pose(d, true)
-    while (d < start) { const far = start - d > 9.5; d = min(start, d + (far ? 0.25 : 0.1)); pose(d, false, start - d < 3.6) }
+    while (d < start) { const far = start - d > 9.5; d = min(start, d + (far ? 0.25 : 0.1)); pose(d, false, start - d < 3.6); yield }
   }
+  function reset(mode, history) { for (const _ of lay(history)); }
   function tick() {
     s.time += 1 / 60
     ground.step()
@@ -191,5 +193,5 @@ export function makeTracks(ground, load) {
   }
   /** Shove a rolling load, or release the brake of the windlass. */
   function push() { s.push = min(1.7, s.push + 1.1) }
-  return { state: s, reset, tick, push, change: reset }
+  return { state: s, lay, reset, tick, push, change: reset }
 }

@@ -34,15 +34,25 @@ const cache = new Map(), ready = new Map(), rig = chaseCamera(), camera = rig.ca
 let evening = query.get('light') === 'evening', paused = false, auto = !still
 let current, index, last, debt = 0, age = 0, rest = 0, fading = 0, wanted, request, lost = false, disposed = false
 
+// Hand the thread back between two parts of a shot nobody waits for yet.
+let sliced = 0
+async function share(i) {
+  if (i === opening || i === wanted || performance.now() - sliced < 9) return
+  await new Promise(resolve => setTimeout(resolve, 12)); sliced = performance.now()
+}
 async function build(i) {
   const spec = pieces[i], kit = await (i === opening ? first : loadPiece(spec.id, spec.material)), scene = new Scene()
   if (disposed) return
+  await share(i)
   const ground = createReactiveGround(fieldOptions(spec, seed, quality))
+  await share(i)
   const landscape = makeLandscape(scene, ground, seed, { ...kit, lean: quality === 'low' }, spec.grade, tsl)
+  await share(i)
   const load = makeLoad(spec.id, kit.packs, kit.materials), sim = makeTracks(ground, load)
   scene.add(ground.group, load.root)
   if (load.station) scene.add(load.station)
-  sim.reset(spec.id, !query.has('fresh'))
+  for (const _ of sim.lay(!query.has('fresh'))) if (i !== opening) await share(i)
+  await share(i)
   landscape.light(evening)
   const shot = { spec, scene, ground, landscape, load, sim, kit, evening }
   ready.set(i, shot)
