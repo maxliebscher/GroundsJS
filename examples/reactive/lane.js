@@ -269,7 +269,8 @@ export function makeLane(ground, seed, grade, { lane, materials, sod }) {
       const touch = r > drop ? sqrt(r * r - drop * drop) : 0.03, deep = (0.085 + 0.05 * body + 0.03 * noise(x * 11, roll * 1.7, seed + 65)) * v
       const z = s.z - touch + 0.022 - deep, fall = (1 - v) ** 1.15 * (1 + 0.5 * sin(v * PI))
       const y = high * fall + 0.02 * v * (1 - v) * noise(x * 42, v * 7 + roll * 3, seed + 63) - 0.010 * v
-      p.setXYZ(k, x, ground.surfaceAt(x, z, sample).undisturbed + y, z)
+      const px = x + s.side, pz = z + x * s.drift
+      p.setXYZ(k, px, ground.surfaceAt(px, pz, sample).undisturbed + y, pz)
       const t = 0.85 + 0.9 * noise(x * 23, v * 4 + roll * 3, seed + 64) + 0.25 * (1 - v)
       color.setXYZ(k, 0.088 * t, 0.060 * t, 0.037 * t); uv.setXY(k, x / 0.5, z / 0.5)
     }

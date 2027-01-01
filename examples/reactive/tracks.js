@@ -5,7 +5,7 @@
 // Every piece runs downhill, towards -Z. Pose the rigid body on the bed
 // first, then cut the profile of the part that touches.
 import { Vector3 } from 'three'
-import { bulge, cask } from './cask.js'
+import { bulge, cask, rollCask } from './cask.js'
 import { laneHeight } from './lane.js'
 
 export { bulge, cask }
@@ -59,6 +59,8 @@ export function makeTracks(ground, load) {
       cut(key + i, x, z - lead - 0.035, y + lead * lead / (2 * radius), width, 0.11)
     }
   }
+  // The cask brings its own motion, see cask.js.
+  const motion = piece === 'barrel' && rollCask(load, { rest, press: cut, sink, grade })
   function settle(c, first) {
     const before = first ? null : c.position.clone()
     c.position.set(-c.x, 0, s.z - c.z)
@@ -101,25 +103,14 @@ export function makeTracks(ground, load) {
       rigs.left.rotation.x = a.travel / tyre.radius; rigs.right.rotation.x = b.travel / tyre.radius
     }
   }
-  function belly(first) {
-    const mid = rest(0, s.z) - sink, tilt = (rest(0.3, s.z) - rest(-0.3, s.z)) / 0.6, before = contacts.map(c => settle(c, first))
-    const reach = sqrt(2 * cask.radius * sink)
-    for (let i = 3; i >= 0; i--) {
-      const lead = reach * i / 3, lift = lead * lead / (2 * cask.radius)
-      for (let k = -8; k <= 8; k++) {
-        const x = k * 0.05, up = cask.radius - bulge(x) + lift
-        if (up < sink + 0.01) cut(i + ':' + k, x, s.z - lead - 0.02, mid + tilt * x + up - grade * lead, 0.062, 0.1)
-      }
-      // The iron stands proud of the staves and cuts its own line.
-      if (i < 2) for (const [k, h] of cask.hoops.entries()) for (const sign of [-1, 1]) {
-        const x = sign * h
-        cut(i + 'h' + sign * (k + 1), x, s.z - lead - 0.02, mid + tilt * x + cask.radius - bulge(x) - cask.proud - 0.003 + lift - grade * lead, 0.046, 0.1)
-      }
+  function belly(first, fine) {
+    motion.place(s.z, first, fine)
+    const { side, drift } = motion.state
+    for (const c of contacts) {
+      c.position.set(side - c.x, 0, s.z - c.x * drift)
+      c.position.y = rest(c.position.x, c.position.z) - motion.state.sink; c.travel = motion.state.travel
     }
-    for (const c of contacts) { c.position.y = mid + tilt * c.position.x; advance(c, before[contacts.indexOf(c)]) }
-    s.roll = -Math.atan(tilt)
-    root.position.set(0, mid, s.z); root.rotation.set(s.pitch, PI, s.roll, 'YXZ')
-    rigs.roll.rotation.x = (contacts[0].travel + contacts[1].travel) / (2 * cask.radius)
+    s.roll = root.rotation.z; s.side = side; s.drift = drift
   }
   function runners(first) {
     // One plane through both runners, from the ground they lie on.
@@ -160,12 +151,12 @@ export function makeTracks(ground, load) {
     v.set(-pitch * (1 - left), height - radius * cos(a), radius * sin(a))
     rope.stretch(end, v)
   }
-  function pose(d, first) {
+  function pose(d, first, fine = true) {
     s.distance = d; s.z = -d / slant
     // Most of the fine window lies behind the load, where the track is.
     ground.move(0, s.z + spec.behind)
     if (piece === 'sledge') runners(first)
-    else if (piece === 'barrel') belly(first)
+    else if (piece === 'barrel') belly(first, fine)
     else wheels(first)
     s.origin.copy(root.position)
     root.updateMatrixWorld(true)
@@ -183,7 +174,7 @@ export function makeTracks(ground, load) {
     const start = spec.start ?? 0, back = history ? piece === 'sledge' ? start - 1.9 : 1.43 * ground.size + spec.behind + 0.3 : 0
     let d = start - back
     pose(d, true)
-    while (d < start) { d = min(start, d + (start - d > 9.5 ? 0.25 : 0.1)); pose(d, false) }
+    while (d < start) { const far = start - d > 9.5; d = min(start, d + (far ? 0.25 : 0.1)); pose(d, false, start - d < 3.6) }
   }
   function tick() {
     s.time += 1 / 60
@@ -196,7 +187,7 @@ export function makeTracks(ground, load) {
       s.speed += (want - s.speed) * (1 - exp(-1 / 20))
       if (left < 0.004) { s.speed = 0; s.done = true; return }
     } else s.speed += (spec.speed + s.push - s.speed) * (1 - exp(-1 / 7))
-    pose(s.distance + s.speed / 60, false)
+    pose(s.distance + s.speed * (motion ? motion.surge(s.z) : 1) / 60, false)
   }
   /** Shove a rolling load, or release the brake of the windlass. */
   function push() { s.push = min(1.7, s.push + 1.1) }

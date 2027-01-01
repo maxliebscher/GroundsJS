@@ -4,6 +4,7 @@
 // Assemble the packed loads. tools/bake-tracks.mjs made them, this page needs
 // only three.js. All finishes are standard materials with baked shade.
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Vector2 } from 'three'
+import { makeCask } from './cask.js'
 
 /** Files of each piece under models/. */
 export const models = { cart: ['cart'], barrel: ['barrel'], sledge: ['sledge', 'windlass'], axle: ['axle'] }
@@ -74,7 +75,7 @@ function assemble(data, materials) {
 
 /** packs maps model names to the result of unpack. */
 export function makeLoad(piece, packs, materials = makeMaterials()) {
-  const { root, rigs } = assemble(packs[piece], materials), load = { piece, root, rigs }
+  const { root, rigs } = (piece === 'barrel' ? makeCask : assemble)(packs[piece], materials), load = { piece, root, rigs }
   if (piece === 'cart') {
     // The front wheels tilt with their axle about the king bolt.
     rigs.front.position.set(0, 0, 0); rigs.steer.add(rigs.front)

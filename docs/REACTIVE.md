@@ -35,11 +35,11 @@ Open the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/
 The tour starts in motion. Choose a piece, use the left and right arrows or swipe on the bar to take over. Click the picture to push the load or pay out more rope. Drag to look around. Space or the last button pauses. The last three buttons switch to a closer view, change the light and pause or resume. Each piece keeps its tracks when you leave it. All four move by their own weight.
 
 - A wagon with spruce logs rolls down a snowy lane. Front and rear wheels share two ruts, as wide as the iron tyres.
-- An oak barrel rolls down a wet farm track. Its belly presses a curved trough, the hoops draw lines in it and a low roll of mud builds up ahead. Older ruts beside it hold puddles.
+- An oak barrel rolls down a wet farm track. Its belly presses a curved trough, the hoops draw lines in it, every joint between two staves leaves a rib and a low roll of mud builds up ahead. One side is heavier, so it rocks as it rolls. Older ruts beside it hold puddles.
 - A stone on a sledge is let down a dune. The drum of the windlass turns by exactly the rope it pays out.
 - An old tractor axle rolls down a wet slope. Each lug leaves its own bar in the wet sand.
 
-`examples/reactive/tracks.js` shows how to press a body of any shape into the ground: pose the body first, then stamp its profile in flat pieces. The load of each piece is the gap between the undisturbed bed and the body.
+`examples/reactive/tracks.js` shows how to press a body of any shape into the ground: pose the body first, then stamp its profile in flat pieces. The load of each piece is the gap between the undisturbed bed and the body. `cask.js` holds the barrel and its motion without any page code.
 
 The models come from [AlltagJS](https://github.com/maxliebscher/AlltagJS), [WeedsJS](https://github.com/maxliebscher/WeedsJS) and [GeoloJS](https://github.com/maxliebscher/GeoloJS) and some parts made for this page. They are packed ahead, so neither the page nor the library loads these modules. Run `node --max-old-space-size=3000 tools/bake-tracks.mjs` to rebuild the models and `python tools/track-maps.py` for the finishes. The second script needs NumPy, SciPy and Pillow.
 

@@ -111,17 +111,29 @@ test('the narrow iron tyres leave four wheels in two ruts and nothing beside the
 
 test('the cask presses the curve of its staves into the mud', () => {
   const { ground, body, sim, s } = start(pieces[1], 'high')
-  let slip = 0
+  const middle = () => s.contacts[0].position.clone().lerp(s.contacts[1].position, 0.5)
+  let slip = 0, rock = [0, 0], swing = [0, 0], pace = [9, 0]
   for (let t = 0; t < 200; t++) {
-    const angle = body.rigs.roll.rotation.x, at = s.contacts[0].position.clone()
+    const angle = body.rigs.roll.rotation.x, at = middle()
     sim.tick()
-    slip = Math.max(slip, Math.abs((body.rigs.roll.rotation.x - angle) * cask.radius - s.contacts[0].position.distanceTo(at)))
+    slip = Math.max(slip, Math.abs((body.rigs.roll.rotation.x - angle) * cask.radius - middle().distanceTo(at)))
+    const step = middle().distanceTo(at)
+    pace = [Math.min(pace[0], step), Math.max(pace[1], step)]
+    rock = [Math.min(rock[0], s.roll), Math.max(rock[1], s.roll)]
+    swing = [Math.min(swing[0], s.drift), Math.max(swing[1], s.drift)]
   }
   assert(slip < 0.0002, `slip ${slip} m`)
+  // The heavy side rocks the axis by a few degrees and varies the speed.
+  assert(rock[1] - rock[0] > 0.03 && rock[1] - rock[0] < 0.09 && swing[1] - swing[0] > 0.04)
+  assert(pace[1] / pace[0] > 1.15 && pace[1] / pace[0] < 1.5)
   const mean = x => { let sum = 0; for (let k = 0; k < 20; k++) sum += ground.surfaceAt(x, s.z + 0.5 + k * 0.1).sinkDepth; return sum / 20 }
   assert(Math.abs(mean(0) - pieces[1].sink) < 0.006)
-  assert(mean(0) > mean(0.27) + 0.012 && mean(0.17) > mean(0.27) + 0.008 && mean(0.44) < 0.003)
+  assert(mean(0) > mean(0.27) + 0.012 && mean(0.17) > mean(0.27) + 0.008 && mean(0.44) < 0.009)
   assert(Math.abs(mean(0.27) - (pieces[1].sink - cask.radius + bulge(0.27))) < 0.007)
+  // Mud rises at the joints of the staves, once for each stave that passed.
+  const row = Array.from({ length: 200 }, (_, k) => ground.surfaceAt(0, s.z + 0.35 + k * 0.01).sinkDepth)
+  const ribs = row.filter((h, k) => k > 3 && k < 196 && h < Math.min(...row.slice(k - 3, k), ...row.slice(k + 1, k + 4)) && Math.max(...row.slice(k - 4, k + 5)) - h > 0.0025).length
+  assert(Math.abs(ribs - 2 / (2 * Math.PI * cask.radius / cask.staves)) < 6, `${ribs} ribs`)
   ground.dispose()
 })
 
