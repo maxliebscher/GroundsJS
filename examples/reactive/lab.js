@@ -27,7 +27,8 @@ const renderer = nodes ? new (await import('three/webgpu')).WebGPURenderer(optio
 if (nodes) await renderer.init()
 const { createReactiveGround } = await code, tsl = nodes ? await import('three/tsl') : null
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap
-renderer.setPixelRatio(Math.min(1.5, devicePixelRatio))
+const fullDetail = Math.min(1.5, devicePixelRatio)
+renderer.setPixelRatio(fullDetail)
 const events = new AbortController()
 const listen = (el, key, fn) => el.addEventListener(key, fn, { signal: events.signal })
 const cache = new Map(), ready = new Map(), rig = chaseCamera(), camera = rig.camera
@@ -135,6 +136,20 @@ function step() {
   }
   if (auto && ++age >= 560) show(index + 1)
 }
+// A weak graphics chip gets fewer pixels, step by step, until the load rolls
+// smoothly. A step that does not help is taken back and ends the search.
+let detail = 1, seen = 0, spent = 0, before = Infinity, settled = false
+function ease(passed) {
+  if (settled || document.documentElement.dataset.loaded !== 'true' || passed >= 100) return
+  spent += passed
+  if (++seen < 80) return
+  const mean = spent / seen
+  seen = spent = 0
+  if (mean > before * 0.95) { detail /= 0.84; settled = true }
+  else if (mean < 24 || detail < 0.62) { settled = mean < 24 && detail < 1; return }
+  else { before = mean; detail *= 0.84 }
+  renderer.setPixelRatio(fullDetail * detail); resize()
+}
 function frame(now) {
   if (disposed || lost) return
   if (!document.hidden && current) {
@@ -144,7 +159,7 @@ function frame(now) {
       debt += passed * 0.06
       while (debt >= 1) { debt--; step(); fresh = true }
     }
-    if (fresh) draw()
+    if (fresh) { draw(); ease(passed) }
   }
   last = now; request = requestAnimationFrame(frame)
 }
