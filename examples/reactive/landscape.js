@@ -7,6 +7,7 @@ import {
   Quaternion, RGBAFormat, SphereGeometry, Uint16BufferAttribute, Vector3
 } from 'three'
 import { grain, noise, smooth } from '../../src/reactive/terrain.js'
+import { makeLane } from './lane.js'
 
 const { abs, sin, cos, tanh, PI } = Math
 const axis = new Vector3(0, 1, 0)
@@ -111,13 +112,17 @@ function covered(source) {
 function verge(ground, seed, { forest, leaves, materials }) {
   const { material } = ground, wooded = material === 'snow' || material === 'mud', group = new Group(), sets = new Map()
   const matrix = new Matrix4(), q = new Quaternion(), coord = new Vector3(), scale = new Vector3(), tone = new Color()
-  const foliage = wooded ? new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, map: leaves, alphaTest: 0.36, roughness: 0.9 }) : null
-  if (material === 'mud') foliage.color.setScalar(1.7)
+  const foliage = wooded ? new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, map: leaves, alphaTest: material === 'snow' ? 0.44 : 0.46, alphaToCoverage: true, roughness: 0.9 }) : null
+  if (material === 'mud') foliage.color.setRGB(2.3, 2.2, 1.9)
+  // Averaged mip levels thin out the needles of far trees. Cut them later.
+  const distant = material === 'mud' ? foliage.clone() : foliage
+  if (material === 'mud') distant.alphaTest = 0.34
   const stone = materials.stone.clone()
   for (const { rig, mat, geometry: bare } of forest.meshes) {
     const geometry = material === 'snow' && mat === 'needles' ? covered(bare) : bare, tree = !rig.startsWith('rock')
     if (tree ? !wooded : material === 'snow') continue
-    const mesh = new InstancedMesh(geometry, mat === 'needles' ? foliage : mat === 'stone' ? stone : materials.bark, tree ? rig.startsWith('mid') ? 60 : 190 : 90)
+    const room = { full: 40, mid: 60, low: 190, rock: 90 }[rig.slice(0, -1)]
+    const mesh = new InstancedMesh(geometry, mat === 'needles' ? (rig === 'full0' ? foliage : distant) : mat === 'stone' ? stone : materials.bark, room)
     mesh.castShadow = rig !== 'low0' && rig !== 'low1'; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0
     if (!sets.has(rig)) sets.set(rig, [])
     sets.get(rig).push(mesh); group.add(mesh)
@@ -137,13 +142,15 @@ function verge(ground, seed, { forest, leaves, materials }) {
     for (let j = v - 11; j <= v + 11; j++) for (let i = -11; i <= 11; i++) {
       const a = grain(i, j, seed), b = grain(i, j, seed + 17), c = grain(i, j, seed + 25), d = grain(i, j, seed + 75)
       const px = (i + a) * 4, pz = (j + b) * 4, side = abs(px)
-      if (side < (wooded ? 6.2 : 3.6) + 1.2 * sin(pz * 0.5)) continue
+      if (side < (wooded ? 7.8 : 3.6) + 1.2 * sin(pz * 0.5)) continue
+      // Keep the low evening sun on the cask.
+      if (material === 'mud' && px > 0 && side < 19) continue
       const floor = ground.at(px, pz)
       q.setFromAxisAngle(axis, b * 2 * PI)
       if (wooded && c < 0.34 + 0.3 * smooth(6, 20, side)) {
         const h = 0.34 + 0.5 * a * d + 0.34 * smooth(7, 22, side)
         coord.set(px, floor - 0.1, pz); scale.set(h * (0.9 + 0.25 * d), h, h * (0.9 + 0.25 * d))
-        place((side < 14 ? 'mid' : 'low') + (d < 0.55 ? 0 : 1), tone.setScalar(0.75 + 0.4 * b))
+        place(side < 12 ? 'full0' : (side < 22 ? 'mid' : 'low') + (d < 0.55 ? 0 : 1), tone.setScalar(0.75 + 0.4 * b))
       } else if (c > (wooded ? 0.9 : 0.86)) {
         const h = wooded ? 0.35 + 0.6 * a : 0.25 + 0.95 * a * a
         coord.set(px, floor - 0.06 * h, pz); scale.set(h, h * (0.75 + 0.4 * d), h)
@@ -152,7 +159,7 @@ function verge(ground, seed, { forest, leaves, materials }) {
     }
     for (const set of sets.values()) for (const mesh of set) { mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true }
   }
-  return { group, move, dispose() { foliage?.dispose(); stone.dispose(); for (const set of sets.values()) for (const mesh of set) mesh.dispose() } }
+  return { group, move, dispose() { foliage?.dispose(); distant?.dispose(); stone.dispose(); for (const set of sets.values()) for (const mesh of set) mesh.dispose() } }
 }
 
 // A small picture of the sky and the bed lights the loads from all sides.
@@ -173,8 +180,9 @@ function surroundings(horizon, zenith, glow, floor, direction) {
   return t
 }
 
-export function makeLandscape(scene, ground, seed, kit) {
+export function makeLandscape(scene, ground, seed, kit, grade = 0) {
   const dome = sky(), sand = ground.material === 'sand' || ground.material === 'wetSand', rim = verge(ground, seed, kit)
+  const lane = kit.lane ? makeLane(ground, seed, grade, kit) : null
   const near = ridge(seed + 47, sand, 0), distant = ridge(seed + 91, sand, 1)
   const sun = new DirectionalLight(), skies = new Map()
   const group = new Group(), direction = new Vector3(), direct = new Color(), ambient = new Color()
@@ -185,23 +193,27 @@ export function makeLandscape(scene, ground, seed, kit) {
   const texel = 22 / sun.shadow.mapSize.x
   scene.fog = new Fog(0xcfdfea, 9, 41)
   group.add(dome, near.mesh, distant.mesh, rim.group, sun, sun.target); scene.add(group)
+  if (lane) group.add(lane.group)
   function light(evening) {
     const horizon = scene.fog.color.setHex(evening ? 0xe9ad83 : sand ? 0xf0dfc3 : 0xc3d7e4)
     // The sun stands ahead of the load and low. Snow shows its ruts best
     // when the sun comes from the far side.
-    direction.fromArray((evening ? { snow: [-0.5, 0.25, -0.85], mud: [0.4, 0.28, -0.87] } : { snow: [-0.64, 0.56, -0.46], mud: [0.42, 0.5, -0.75], wetSand: [0.7, 0.44, -0.56] })[ground.material]
+    direction.fromArray((evening ? { snow: [-0.5, 0.25, -0.85], mud: [0.72, 0.44, -0.52] } : { snow: [-0.64, 0.56, -0.46], mud: [0.6, 0.62, -0.5], wetSand: [0.7, 0.44, -0.56] })[ground.material]
       ?? (evening ? [0.55, 0.25, -0.8] : [0.42, 0.5, -0.74])).normalize()
     dome.shade(horizon, direction, evening)
     across.crossVectors(axis, direction).normalize(); vertical.crossVectors(direction, across)
     direct.setRGB(evening ? 1.97 : 1.13, 1.04, evening ? 0.57 : 0.91)
     ambient.setRGB(evening ? 0.122 : 0.255, evening ? 0.191 : 0.388, evening ? 0.36 : 0.571)
+    const mud = ground.material === 'mud'
+    if (mud) { direct.multiplyScalar(1.7); ambient.multiplyScalar(0.92) }
     ground.setSun(direction, direct, ambient)
-    sun.color.setHex(evening ? 0xffb979 : 0xffefd7); sun.intensity = evening ? 3.56 : 3.1
+    sun.color.setHex(evening ? 0xffb979 : 0xffefd7); sun.intensity = (evening ? 3.56 : 3.1) * (mud ? 1.6 : 1)
     if (!skies.has(evening)) {
       const floor = new Color().setRGB(...{ snow: [0.62, 0.68, 0.76], mud: [0.19, 0.135, 0.09], sand: [0.52, 0.35, 0.19], wetSand: [0.30, 0.20, 0.12] }[ground.material])
       if (evening) floor.multiplyScalar(0.55)
       skies.set(evening, surroundings(horizon, new Color(evening ? 0x4c5f8c : 0x5087bb), sun.color, floor, direction))
     }
+    lane?.light(evening, horizon, new Color(evening ? 0x4c5f8c : 0x5087bb), sun.color, direction)
     scene.environment = skies.get(evening); scene.environmentIntensity = (evening ? 0.72 : 0.85) * (ground.material === 'mud' ? 1.35 : 1)
     near.shade(direction, horizon, evening); distant.shade(direction, horizon, evening)
   }
@@ -215,12 +227,12 @@ export function makeLandscape(scene, ground, seed, kit) {
     dome.position.copy(camera.position)
     near.mesh.position.set(camera.position.x, y - 0.55, camera.position.z)
     distant.mesh.position.copy(near.mesh.position)
-    rim.move(s.x, s.z)
+    rim.move(s.x, s.z); lane?.update(s)
   }
   const support = { normal: [0, 1, 0] }
   function release() {
     sun.shadow.dispose()
     sun.shadow.map = sun.shadow.mapPass = null
   }
-  return { group, light, update, release, dispose() { release(); rim.dispose(); for (const t of skies.values()) t.dispose(); scene.environment = null; group.removeFromParent() } }
+  return { group, light, update, release, dispose() { release(); rim.dispose(); lane?.dispose(); for (const t of skies.values()) t.dispose(); scene.environment = null; group.removeFromParent() } }
 }

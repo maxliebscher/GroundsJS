@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tileable maps for the loads in examples/reactive: colour, normal and roughness, computed from height fields.
 Colour is a factor for the vertex colours unless noted. Grain always runs along U.
-Usage: python tools/track-maps.py [timber] [bark] [endgrain] [iron] [paint] [rubber] [stone] [rope] [needles]
+Usage: python tools/track-maps.py [timber] [bark] [endgrain] [iron] [paint] [rubber] [stone] [rope] [mud] [sod] [needles]
 needles converts the two pictures that tools/bake-tracks.mjs leaves in output/."""
 import os, sys
 import numpy as np
@@ -11,7 +11,7 @@ from PIL import Image
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../examples/reactive/maps'); os.makedirs(OUT, exist_ok=True)
-what = sys.argv[1:] or ['timber', 'bark', 'endgrain', 'iron', 'paint', 'rubber', 'stone', 'rope']
+what = sys.argv[1:] or ['timber', 'bark', 'endgrain', 'iron', 'paint', 'rubber', 'stone', 'rope', 'mud', 'sod']
 N = 1024
 Y, X = np.mgrid[0:N, 0:N]/N
 
@@ -113,6 +113,23 @@ if 'rope' in what: # three-strand hemp, U along one lay, V once around
     s = (X + Y) % 1; st = (s*3) % 1; prof = np.sqrt(np.clip(1 - (2*st - 1)**2, 0, 1)); yarn = .5 + .5*np.sin(2*np.pi*(st*5 - X*6)); hair = noise(81, 50, 500, .3)
     c = tint((.13, .085, .045), (.34, .245, .14), (.52, .41, .26))(np.clip(.10 + .55*prof + .2*yarn*prof + .3*(hair - .5), 0, 1))
     save('rope', c, 7*prof + 1.1*yarn*prof + .6*hair, .94*np.ones((N, N)), 130, 1, 256)
+
+if 'mud' in what: # drying clay with grit and torn edges, 0.5 m
+    big = noise(95, 3, 24, .9); clot = noise(96, 14, 90, .7); grit = noise(97, 90, 420, .1); tear = np.abs(noise(98, 8, 70, .9) - .5); crack = 1 - step(.006, .030, tear); stone = step(.93, .985, noise(99, 26, 130, .2))
+    t = .34*big + .36*clot + .30*grit; c = tint((.36, .345, .32), (.58, .565, .54), (.86, .85, .83))(np.clip(1.5*t - .25, 0, 1)); c *= (1 - .42*crack)[..., None]; c = mix(c, np.array([.80, .78, .74]), .5*stone[..., None])
+    save('mud', c, 3.4*clot + 2.2*big + .9*grit - 2*crack + 1.3*stone, .62 + .30*t + .06*stone, 500, .9, 512)
+
+if 'sod' in what: # short pasture seen from above: blades over thatch and soil, 1.4 m, its own colour
+    r = np.random.default_rng(91); top = np.zeros((N, N)); c = np.array([.050, .038, .024])*(.6 + .8*noise(92, 20, 300, .4))[..., None]; green = noise(93, 2, 12, 1.1)
+    for i in range(26000): # later blades lie higher
+        x0, y0 = r.random(2)*N; a = r.random()*2*np.pi; l = r.uniform(22, 62); bend = r.uniform(-.9, .9); w = r.uniform(.9, 1.9); z = .25 + .75*i/26000
+        t = np.linspace(0, 1, int(l*1.3)); ang = a + bend*t; px = x0 + np.cumsum(np.cos(ang))*l/len(t); py = y0 + np.cumsum(np.sin(ang))*l/len(t)
+        g = green[int(y0), int(x0)] + r.normal(0, .22); base = np.array([.088, .118, .036])*(1 - g) + np.array([.135, .165, .05])*g if r.random() < .74 else np.array([.25, .19, .10])*r.uniform(.6, 1.1)
+        for o in np.arange(-w, w + .1, .7):
+            ix = np.round(px - np.sin(ang)*o*(1 - t*.8)).astype(int) % N; iy = np.round(py + np.cos(ang)*o*(1 - t*.8)).astype(int) % N
+            h = z*(.55 + .45*np.sin(np.pi*np.minimum(1, t + .1))); up = h >= top[iy, ix]; iy, ix, h, q = iy[up], ix[up], h[up], t[up]
+            top[iy, ix] = h; c[iy, ix] = base*(.45 + .75*h)[:, None]*(1 - .18*abs(o)/w)*(.8 + .35*q)[:, None]
+    save('sod', np.clip(c, 0, 1), 9*top, .86 + .08*(1 - top), 1400, .55, 512)
 
 if 'needles' in what:
     for k in ('needles', 'needles-snow'):

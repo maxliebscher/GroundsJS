@@ -5,29 +5,31 @@
 // Every piece runs downhill, towards -Z. Pose the rigid body on the bed
 // first, then cut the profile of the part that touches.
 import { Vector3 } from 'three'
+import { bulge, cask } from './cask.js'
+import { laneHeight } from './lane.js'
+
+export { bulge, cask }
 
 const { PI, abs, cos, exp, hypot, max, min, sin, sqrt } = Math
 export const wheelbase = { rear: { radius: 0.52, z: -0.95 }, front: { radius: 0.42, z: 0.95 }, offset: 0.7, width: 0.07 }
-export const cask = { radius: 0.35, offset: 0.17, head: 0.285, half: 0.475, hoops: [0.17, 0.35, 0.445], proud: 0.008 }
 export const skid = { offset: 0.38, width: 0.11, back: -0.95, flat: 0.66, tip: 0.94 }
 export const tyre = { radius: 32 / 49.5, width: 0.3, offset: 0.62 }
 export const pieces = [
   { id: 'cart', material: 'snow', title: 'Log wagon', hint: 'It rolls down the lane on four thin iron tyres.', speed: 0.95, depth: 0.21, sink: 0.072, grade: 0.095, relief: 0.045, behind: 2.6 },
-  { id: 'barrel', material: 'mud', title: 'Oak barrel', hint: 'Its belly presses a trough, its hoops draw lines.', speed: 1.05, depth: 0.125, sink: 0.046, grade: 0.16, relief: 0.03, behind: 2.9 },
+  { id: 'barrel', material: 'mud', title: 'Oak barrel', hint: 'Its belly presses a trough, its hoops draw lines.', speed: 1.05, depth: 0.125, sink: 0.046, grade: 0.085, relief: 0.03, behind: 2.9 },
   { id: 'sledge', material: 'sand', title: 'Stone sledge', hint: 'A rope lets the stone down the dune, turn by turn.', speed: 0.55, depth: 0.15, sink: 0.05, grade: 0.33, relief: 0.02, start: 3.3, run: 4.9, behind: 2.8 },
   { id: 'axle', material: 'wetSand', title: 'Tractor axle', hint: 'Every lug leaves its own bar in the wet sand.', speed: 1.0, depth: 0.082, sink: 0.04, grade: 0.12, relief: 0.03, behind: 3.4 }
 ]
 export function fieldOptions(piece, seed = 815, quality = 'high') {
   const { material, depth, grade, relief } = piece
+  const bed = piece.id === 'barrel' ? laneHeight(grade, seed) : (x, z) => z * grade
   return { material, depth, seed, quality, relief, size: piece.id === 'barrel' ? 10 : 12,
     ...quality === 'high' && { resolution: 608 },
     height(x, z) {
       const bank = max(0, min(1, (abs(x) - 3.4) / 9))
-      return z * grade + bank * bank * (2.1 + 0.82 * sin(0.47 * x + 0.22 * z) + 0.66 * cos(0.83 * x - 0.29 * z))
+      return bed(x, z) + bank * bank * (2.1 + 0.82 * sin(0.47 * x + 0.22 * z) + 0.66 * cos(0.83 * x - 0.29 * z))
     } }
 }
-/** Radius of the cask at a distance from its middle, with the iron. */
-export const bulge = x => cask.head + (cask.radius - cask.head) * (1 - (x / cask.half) ** 2)
 
 export function makeTracks(ground, load) {
   const { piece, root, rigs } = load, spec = pieces.find(p => p.id === piece)
@@ -176,8 +178,12 @@ export function makeTracks(ground, load) {
       load.station.position.set(0, rest(0, 0) - 0.06, 0); load.station.rotation.set(lean, PI, 0, 'YXZ')
       s.first = 0.9
     }
-    const start = spec.start ?? 0, back = history ? piece === 'sledge' ? start - 1.9 : 8.6 : 0, steps = Math.round(back / 0.1)
-    for (let i = steps; i >= 0; i--) pose(start - i * (back / max(1, steps)), i === steps)
+    // Lay the track as far back as the ground can show it, so it fades in
+    // the distance. Beyond the fine window larger steps are enough.
+    const start = spec.start ?? 0, back = history ? piece === 'sledge' ? start - 1.9 : 1.43 * ground.size + spec.behind + 0.3 : 0
+    let d = start - back
+    pose(d, true)
+    while (d < start) { d = min(start, d + (start - d > 9.5 ? 0.25 : 0.1)); pose(d, false) }
   }
   function tick() {
     s.time += 1 / 60

@@ -5,6 +5,7 @@
 ### Tracks in the field lab
 
 - The [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/) now shows a log wagon in snow, an oak barrel in mud, a stone sledge on a windlass rope in sand and a tractor axle in wet sand. Each object presses its own shape into the ground.
+- Reactive mud varies between drying and soaked patches in a browner tone. Its wet shine lies in calm patches instead of bright streaks. Distant tracks fade over a longer stretch.
 - One bar at the bottom takes the colour of the ground. Arrow keys and swipes change the piece, and the page plays by itself until you click.
 
 ### Beech floor and meadow soil

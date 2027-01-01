@@ -10,7 +10,7 @@ export const models = { cart: ['cart'], barrel: ['barrel'], sledge: ['sledge', '
 const finishes = {
   timber: { metalness: 0, bump: 0.9 }, bark: { metalness: 0, bump: 1 }, endgrain: { metalness: 0, bump: 0.7 },
   iron: { metalness: 0.45, bump: 0.8 }, paint: { metalness: 0.05, bump: 0.8 }, rubber: { metalness: 0, bump: 0.7 },
-  stone: { metalness: 0, bump: 1 }, rope: { metalness: 0, bump: 1 }, clod: { metalness: 0, bump: 0 }
+  stone: { metalness: 0, bump: 1 }, rope: { metalness: 0, bump: 1 }, mud: { metalness: 0, bump: 0.5 }, clod: { metalness: 0, bump: 0 }
 }
 export const mapNames = Object.keys(finishes).filter(name => name !== 'clod')
 

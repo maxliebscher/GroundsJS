@@ -9,6 +9,7 @@ import { createDeformation } from '../src/reactive/index.js'
 import { unpack } from '../examples/reactive/pack.js'
 import { makeLoad, models } from '../examples/reactive/workshop.js'
 import { bulge, cask, makeTracks, fieldOptions, pieces, skid, tyre, wheelbase } from '../examples/reactive/tracks.js'
+import { hollows, laneHeight } from '../examples/reactive/lane.js'
 import { makeSimulation } from './simulation.js'
 import { makeVehicle } from './vehicle.js'
 
@@ -67,7 +68,7 @@ test('the packed loads are complete, finite and light enough to send', () => {
       for (let i = 0; i < n; i += 97) assert(Math.abs(v.fromBufferAttribute(normal, i).length() - 1) < 0.03, file)
     }
   }
-  assert(bytes < 8.5e6, `${bytes} bytes`)
+  assert(bytes < 9e6, `${bytes} bytes`)
 })
 
 for (const spec of pieces.filter(p => p.id === 'cart' || p.id === 'axle')) test(`${spec.id}: every wheel stands in its rut and rolls by arc length`, () => {
@@ -121,6 +122,22 @@ test('the cask presses the curve of its staves into the mud', () => {
   assert(mean(0) > mean(0.27) + 0.012 && mean(0.17) > mean(0.27) + 0.008 && mean(0.44) < 0.003)
   assert(Math.abs(mean(0.27) - (pieces[1].sink - cask.radius + bulge(0.27))) < 0.007)
   ground.dispose()
+})
+
+test('the old ruts hold level water and leave the path of the cask even', () => {
+  const { grade } = pieces[1], height = laneHeight(grade, 815), pools = hollows(-60, 20, grade, 815)
+  assert(pools.length > 30)
+  for (let z = -60; z < 20; z += 0.37) for (let x = -0.55; x <= 0.55; x += 0.11) assert(height(x, z) === z * grade)
+  for (const p of pools) {
+    let wet = 0, leak = 0
+    for (let i = -40; i <= 40; i++) for (let j = -40; j <= 40; j++) {
+      const x = p.x + i / 26 * p.b, z = p.z + j / 26 * p.a, r = p.reach(x, z), deep = p.level - height(x, z)
+      if (r < 0.7 && deep > 0) wet = Math.max(wet, deep)
+      if (r > 1.35 && r < 1.7 && deep > 0) leak = Math.max(leak, deep)
+    }
+    assert(wet > 0.03, `dry hollow at ${p.z}`)
+    assert(leak === 0, `water ${leak} m above the rim at ${p.x}, ${p.z}`)
+  }
 })
 
 test('the sledge lies flat on both runners and its rope stays taut on the turning drum', () => {

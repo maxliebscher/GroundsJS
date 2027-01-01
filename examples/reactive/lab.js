@@ -38,7 +38,7 @@ async function build(i) {
   const spec = pieces[i], kit = await (i === opening ? first : loadPiece(spec.id, spec.material)), scene = new Scene()
   if (disposed) return
   const ground = createReactiveGround(fieldOptions(spec, seed, quality))
-  const landscape = makeLandscape(scene, ground, seed, kit)
+  const landscape = makeLandscape(scene, ground, seed, kit, spec.grade)
   const load = makeLoad(spec.id, kit.packs, kit.materials), sim = makeTracks(ground, load)
   scene.add(ground.group, load.root)
   if (load.station) scene.add(load.station)

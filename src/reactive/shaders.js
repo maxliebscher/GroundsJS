@@ -98,7 +98,7 @@ void main() {
     vec4 outer = distant(i / stride);
     h = outer.x; vNormalGround = outer.yzw;
     vec2 dist = abs(i - focus) / resolution;
-    vTrail = 1. - smoothstep(1.12, 1.43, length(dist));
+    vTrail = 1. - smoothstep(.62, 1.43, length(dist));
   }
   vAt = vec3(i.x * cell, h, i.y * cell);
   #endif
@@ -220,38 +220,48 @@ void main() {
     // A softened waterline follows the cavity. Let fine soil break up
     // the wet margin without reflecting the individual triangle edges.
     float wetDepth = vState.z + scuff * .032;
-    float shore = smoothstep(.17, .50, sink + .042 * chip + .038 * (grains2.a - .5));
+    float shore = smoothstep(.20, .46, sink + .13 * chip + .07 * (grains2.a - .5) + .16 * (drift.a - .5));
     float pool = shore * smoothstep(.0006, .012, wetDepth);
-    float patches = smoothstep(.31, .75, .68 * drift.a + .32 * grains1.a);
-    float damp = clamp(.13 + .64 * patches + .24 * pressed + .11 * chip, 0., 1.);
-    vec2 bump = coarse * (.19 + .27 * broken + .21 * (1. - damp)) + fine * .21;
+    // Metre-wide fields of drying crust and soaked soil. Water darkens the
+    // porous bed first, then closes its fine relief and shines as a whole.
+    float field = .55 * drift.a + .45 * texture2D(grains, p * .113).a;
+    float soaked = smoothstep(.37, .58, field + .07 * chip);
+    float damp = clamp(.12 + .70 * soaked + .22 * pressed + .09 * chip, 0., 1.);
+    float calm = smoothstep(.84, 1., damp + .06 * (grains2.a - .5)) * smoothstep(.93, .992, vNormalGround.y) * (1. - .8 * smoothstep(.1, .5, vState.w));
+    vec3 level = n;
+    vec4 grit = mix(vec4(.5), texture2D(grains, r * 6.3), micro);
+    vec2 bump = (coarse * (.27 + .15 * broken) + fine * .36 + (grit.rg - .5) * .62) * (1. - .45 * damp);
     n = normalize(n + vec3(bump.x, 0., bump.y));
     float ndl = max(0., dot(n, groundSun));
-    vec3 earth = mix(vec3(.162, .086, .038), vec3(.039, .017, .007), damp);
+    vec3 earth = mix(vec3(.158, .108, .066), vec3(.036, .0235, .0142), damp);
     earth *= 1. - .18 * smoothstep(.04, .37, sink);
-    earth *= 1. + .52 * chip + .27 * (grains2.a - .5);
+    earth *= max(.3, 1. + .52 * chip + .55 * (grains2.a - .5) + .85 * (grit.a - .5));
     colour = earth * (skyColour * sky + sunlight * ndl * light) * ao;
-    float fresnel = pow(1. - max(0., dot(eye, n)), 4.);
-    rough = .87 - .53 * damp;
+    rough = .92 - .40 * damp;
     vec3 halfway = groundHalf(groundSun + eye);
-    float glint = pow(max(0., dot(n, halfway)), mix(9., 320., pow(1. - rough, 3.)));
-    vec3 reflected = mix(skyColour * vec3(1.42, 1.08, .83), sceneActive ? skyColour * vec3(2.42, 1.87, 1.38) : vec3(.63, .73, .8), fresnel);
-    colour += reflected * (.008 + .166 * fresnel) * damp * damp * sky * ao;
-    colour += sunlight * glint * (.005 + .19 * damp * damp * damp) * light;
+    vec3 dull = mix(n, level, .55);
+    colour += sunlight * light * .012 * damp * pow(max(0., dot(normalize(dull), halfway)), 14.);
+    // A closed film follows the broad slope, not the grains below it.
+    vec3 wetFace = normalize(level + vec3(bump.x, 0., bump.y) * .10);
+    float mirror = pow(1. - max(.10, dot(eye, wetFace)), 5.);
+    vec3 above = sceneActive ? skyColour * vec3(1.5, 1.22, .98) : vec3(.63, .73, .8);
+    float skin = calm * (.72 + .28 * smoothstep(.3, .6, grains1.a));
+    colour = mix(colour, above * sky * ao * (.4 + .6 * light), skin * (.03 + .42 * mirror));
+    colour += sunlight * light * skin * .32 * pow(max(0., dot(wetFace, halfway)), 190.);
+    rough = mix(rough, .24, skin);
     // A saturated bed catches the sky. Blend radiance at the irregular
     // waterline so a steep wall cannot turn into a tilted stripe of chrome.
     if (pool > 0.) {
-      vec2 ripples = .017 * coarse + .007 * fine;
-      vec3 film = normalize(vec3(ripples.x, 1., ripples.y));
+      vec3 film = normalize(vec3(.006 * coarse.x, 1., .006 * coarse.y));
       float grazing = pow(1. - max(0., dot(eye, film)), 4.);
       float sediment = smoothstep(.004, .031, wetDepth);
-      vec3 silt = mix(vec3(.064, .028, .009), vec3(.117, .057, .028), sediment);
+      vec3 silt = mix(vec3(.038, .025, .015), vec3(.066, .045, .027), sediment);
       // The soft light under a shallow, turbid film comes from a wider
       // solid angle than the direct illumination of the earth below it.
       float filmLight = shadow * mix(.12 + .51 * max(0., groundSun.y), vLight, .26);
-      vec3 water = silt * (skyColour * .93 + sunlight * max(0., groundSun.y) * filmLight) * (1. + .08 * chip);
-      vec3 dome = mix(skyColour * 1.09, sceneActive ? skyColour * vec3(2.5, 1.95, 1.55) : vec3(.65, .76, .9), grazing);
-      water += dome * (.061 + .47 * grazing) * (.57 + .32 * sediment + .11 * sky);
+      vec3 water = silt * (skyColour * .93 + sunlight * max(0., groundSun.y) * filmLight) * (1. + .05 * chip);
+      vec3 dome = mix(skyColour * 1.09, sceneActive ? skyColour * vec3(2.3, 1.9, 1.52) : vec3(.65, .76, .9), grazing);
+      water += dome * (.03 + .40 * grazing) * (.45 + .32 * sediment + .11 * sky) * (.5 + .5 * shadow);
       water += sunlight * .41 * filmLight * pow(max(0., dot(film, halfway)), 278.);
       colour = mix(colour, water * (.91 + .09 * ao), pool);
       n = normalize(mix(n, film, pool));

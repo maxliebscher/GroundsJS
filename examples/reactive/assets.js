@@ -28,9 +28,11 @@ const finish = once(async name => {
 /** Everything one piece and its surroundings need. */
 export async function loadPiece(piece, material) {
   const names = models[piece], needles = material === 'snow' ? 'needles-snow' : material === 'mud' ? 'needles' : null
-  const [forest, leaves, ...packs] = await Promise.all([model('forest'), needles && image(needles), ...names.map(model)])
-  const used = new Set(['stone', 'bark', ...packs.flatMap(p => p.meshes.map(m => m.mat))].filter(name => mapNames.includes(name)))
+  const muddy = material === 'mud'
+  const [forest, leaves, lane, sod, ...packs] = await Promise.all([model('forest'), needles && image(needles), muddy && model('lane'), muddy && finish('sod'), ...names.map(model)])
+  const used = new Set(['stone', 'bark', ...muddy ? ['mud'] : [], ...packs.flatMap(p => p.meshes.map(m => m.mat))].filter(name => mapNames.includes(name)))
   const maps = Object.fromEntries(await Promise.all([...used].map(async name => [name, await finish(name)])))
-  return { packs: Object.fromEntries(names.map((name, i) => [name, packs[i]])), materials: makeMaterials(maps), forest, leaves }
+  return { packs: Object.fromEntries(names.map((name, i) => [name, packs[i]])), materials: makeMaterials(maps), forest, leaves, sod,
+    lane }
 }
 export function disposeAssets() { for (const t of textures.splice(0)) t.dispose() }

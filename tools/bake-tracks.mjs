@@ -1,16 +1,17 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// node --max-old-space-size=3000 tools/bake-tracks.mjs [cart] [barrel] [sledge] [axle] [forest]
+// node --max-old-space-size=3000 tools/bake-tracks.mjs [cart] [barrel] [sledge] [axle] [forest] [lane]
 // Builds the loads and scenery of examples/reactive from the development
 // dependencies and packs them, so the page itself loads no generator.
 // Wagon, cask and sledge come from AlltagJS, rocks from GeoloJS, spruces
-// from WeedsJS. Logs, lashings, windlass, tyres and dirt are made here.
+// and lane plants from WeedsJS. Logs, lashings, windlass, tyres and dirt are made here.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { Color, ExtrudeGeometry, Float32BufferAttribute, BufferGeometry, IcosahedronGeometry, Matrix4, Path, Shape, TorusGeometry, TubeGeometry, CatmullRomCurve3, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { planObject, buildObject } from 'alltagjs'
 import { growNeedleTree, needlePixels } from 'weedsjs/conifers'
+import { getPlantData } from 'weedsjs/geometry'
 import { piece } from 'geolojs'
 import { beam, boxUv, clamp, grid, lump, mix, noise, pack, paint, random, rod, skyView, smooth, split, tau, turned } from './track-mesh.mjs'
 import { writePng } from './preview-png.mjs'
@@ -21,8 +22,8 @@ const wanted = process.argv.slice(2), want = name => !wanted.length || wanted.in
 const oak = [0x6f5a45, 0x7b6650, 0x655240], iron = 0x39342f
 // Mean linear colour of each factor map. Dirt divides by it, so it covers the grain.
 const mean = { timber: [0.617, 0.547, 0.459], iron: [0.566, 0.466, 0.406], rubber: [0.708, 0.684, 0.64], stone: [0.627, 0.542, 0.435],
-  bark: [0.141, 0.104, 0.08], endgrain: [0.312, 0.226, 0.144], paint: [0.43, 0.103, 0.055], rope: [0.378, 0.282, 0.168], clod: [1, 1, 1] }
-const snow = [0.74, 0.8, 0.88], mud = [0.066, 0.036, 0.018], sand = [0.50, 0.335, 0.19], wet = [0.25, 0.145, 0.07]
+  bark: [0.141, 0.104, 0.08], endgrain: [0.312, 0.226, 0.144], paint: [0.43, 0.103, 0.055], rope: [0.378, 0.282, 0.168], mud: [0.54, 0.525, 0.5], clod: [1, 1, 1] }
+const snow = [0.74, 0.8, 0.88], mud = [0.078, 0.055, 0.035], sand = [0.50, 0.335, 0.19], wet = [0.25, 0.145, 0.07]
 
 /** Finishes of the module by slot name. */
 const slots = { timber: 'timber', wood: 'timber', endgrain: 'timber', iron: 'iron', steel: 'iron', brass: 'iron', cloth: 'rope' }
@@ -238,17 +239,50 @@ if (want('barrel')) {
     }
     p.geometry.translate(0, -0.35, 0).rotateY(Math.PI / 2).translate(0, 0.35, 0)
     if (p.mat === 'timber') grainCask(p, 0.35)
+    else if (p.mat === 'iron') p.geometry = boxUv(p.geometry, 0.64)
   }
   // The linen of the bung would be crushed while rolling. Drive it flush.
   for (const p of parts) if (p.rig === 'bung') { p.rig = 'fixed'; p.geometry.translate(0, -0.029, 0) }
-  const rand = random(8), wall = x => 0.285 + 0.065 * (1 - (x / 0.475) ** 2)
-  for (let k = 0; k < 70; k++) {
-    const a = rand() * tau, x = (rand() - 0.5) * 0.84, w = 0.005 + 0.016 * rand() ** 2, r = wall(x) - 0.001
-    add(parts, 'fixed', 'clod', lump([x, 0.35 + r * Math.cos(a), r * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], [w * 1.6, Math.min(0.0035, w * 0.3), w], k), new Color(...mud).multiplyScalar(0.9 + 0.5 * rand()))
+  // Mud clings to the belly and packs up against the iron. One sheet of
+  // varying thickness covers the cask, and only its raised part remains.
+  const wall = x => 0.285 + 0.065 * (1 - (x / 0.475) ** 2), hoops = [0.17, 0.35, 0.445]
+  const edge = x => Math.min(...hoops.map(h => Math.abs(Math.abs(x) - h)))
+  const nu = 240, nv = 116, at = (i, j) => [(i % nu) / nu * tau, (j / nv - 0.5) * 0.945]
+  const thick = (i, j) => {
+    const [a, x] = at(i, j), c = Math.cos(a), t = Math.sin(a)
+    const big = noise(x * 3.1, c * 1.5, t * 1.5, 21), mid = noise(x * 9, c * 4.2, t * 4.2, 22), fine = noise(x * 30, c * 12, t * 12, 23), grit = noise(x * 70, c * 28, t * 28, 24)
+    return 0.9 * big + 0.8 * mid + 0.55 * fine + 0.34 * grit + 0.34 * smooth(0.055, 0.02, edge(x)) + 0.13 * smooth(0.4, 0.1, Math.abs(x)) - 0.50
   }
-  for (const p of parts) { p.rig = 'roll'; if (p.mat === 'clod') p.limit = 9 }
-  finish(parts, { limit: 0.07, moving: ['roll'], weather(part, q, n) {
-    if (part.mat === 'clod') return
+  const coat = grid(nu, nv, (u, v) => {
+    const i = Math.round(u * nu), j = Math.round(v * nv), [a, x] = at(i, j), k = thick(i, j)
+    const r = wall(x) + 0.0125 * smooth(0.026, 0.019, edge(x)) + (k < 0 ? Math.max(-0.014, k * 0.06) : 0.0075 * (1 - Math.exp(-k * 4)))
+    return [x, 0.35 + r * Math.cos(a), r * Math.sin(a), x / 0.5, u * 4]
+  }, { wrap: true })
+  coat.setIndex(Array.from(coat.index.array).filter((_, n, all) => {
+    const f = n - n % 3
+    return [0, 1, 2].some(e => { const v = all[f + e]; return thick(v % (nu + 1), Math.floor(v / (nu + 1))) > -0.02 })
+  }))
+  const probe = [0, 1, 2].map(e => new Vector3().fromBufferAttribute(coat.attributes.position, coat.index.array[e]))
+  const facing = probe[1].clone().sub(probe[0]).cross(probe[2].clone().sub(probe[0])).dot(probe[0].clone().setX(0).add(new Vector3(0, -0.35, 0)))
+  if (facing < 0) {
+    const ix = coat.index.array, n = coat.attributes.normal
+    for (let i = 0; i < ix.length; i += 3) [ix[i], ix[i + 1]] = [ix[i + 1], ix[i]]
+    for (let i = 0; i < n.array.length; i++) n.array[i] *= -1
+  }
+  add(parts, 'fixed', 'mud', coat)
+  const rand = random(8)
+  for (let k = 0; k < 110; k++) {
+    const h = hoops[Math.floor(rand() * 3)], side = rand() < 0.5 ? -1 : 1, a = rand() * tau, x = side * (h + (rand() < 0.5 ? -1 : 1) * (0.021 + 0.012 * rand())), w = 0.006 + 0.013 * rand() ** 2, r = wall(x) + 0.001
+    add(parts, 'fixed', 'mud', lump([x, 0.35 + r * Math.cos(a), r * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], [w * 1.3, w * 0.55, w], k))
+  }
+  for (const p of parts) { p.rig = 'roll'; if (p.mat === 'mud') p.limit = 9 }
+  finish(parts, { limit: 0.07, moving: ['roll'], weather(part, q, n, sky, c) {
+    if (part.mat === 'mud') {
+      // Thin smears dry light, thick ones stay dark and wet.
+      const dry = clamp(0.5 + 0.9 * noise(q.x * 5, q.y * 5, q.z * 5, 31) + 0.5 * noise(q.x * 40, q.y * 40, q.z * 40, 32))
+      for (let j = 0; j < 3; j++) c[j] = mix([0.036, 0.024, 0.0145][j], [0.115, 0.080, 0.049][j], dry) / mean.mud[j]
+      return
+    }
     const a = Math.atan2(q.z, q.y - 0.35), r = Math.hypot(q.y - 0.35, q.z), g = noise(q.x * 7, q.y * 7, q.z * 7, 8) + 0.55 * noise(q.x * 24, q.y * 24, q.z * 24, 4)
     const worn = smooth(0.43, 0.30, Math.abs(q.x) + 0.12 * g), patch = 0.5 + 0.5 * Math.sin(a * 2 + 1 + 2 * g)
     if (Math.abs(n.x) > 0.7) return [[mud, smooth(0.15, 0.33, r + 0.25 * g) * 0.75]]
@@ -391,7 +425,7 @@ if (want('axle')) {
 if (want('forest')) {
   const parts = []
   const form = { foot: 0.07 }
-  for (const [k, seed, height] of [[0, 3, 12.5], [1, 8, 10.5]]) for (const detail of ['mid', 'low']) {
+  for (const [k, seed, height] of [[0, 3, 12.5], [1, 8, 10.5]]) for (const detail of k ? ['mid', 'low'] : ['full', 'mid', 'low']) {
     const tree = growNeedleTree('spruce', { seed, height, detail, form: { ...form } })
     for (const [mat, g] of [['needles', tree.leaves], ['bark', tree.wood]]) {
       const c = new BufferGeometry()
@@ -424,4 +458,66 @@ if (want('forest')) {
   mkdirSync('output', { recursive: true })
   writePng('output/needles.png', green, n, n); writePng('output/needles-snow.png', white, n, n)
   // Convert both to examples/reactive/maps/*.webp with tools/track-maps.py needles.
+}
+
+if (want('lane')) {
+  // Verge plants, litter and loose mud of the farm track. Vertex colours
+  // carry the finish. Roots and the lower blades lie in their own shade.
+  const parts = [], rand = random(41)
+  const plant = (rig, kind, { scale = 1, x = 0, z = 0, turn = 0, tone = [1, 1, 1], root = 0.42, ...options }) => {
+    const { attributes: a, index } = getPlantData(kind, options), g = new BufferGeometry()
+    for (const [name, k] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) g.setAttribute(name, new Float32BufferAttribute(Float32Array.from(a[name]), k))
+    g.setIndex(Array.from(index))
+    const { position: p, color: c } = g.attributes
+    let top = 0
+    for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i))
+    for (let i = 0; i < p.count; i++) { const k = mix(root, 1, smooth(0, 0.6 * top, p.getY(i))); c.setXYZ(i, c.getX(i) * tone[0] * k, c.getY(i) * tone[1] * k, c.getZ(i) * tone[2] * k) }
+    parts.push({ rig, mat: 'plant', geometry: g.scale(scale, scale, scale).rotateY(turn).translate(x, 0, z) })
+  }
+  for (const [k, count, height] of [[0, 8, 0.75], [1, 7, 1.05], [2, 6, 0.5]]) for (let i = 0; i < count; i++) {
+    const a = i * 2.4 + k, r = 0.17 * Math.sqrt((i + 0.3) / count), straw = rand() < 0.28
+    plant('grass' + k, 'meadow', { lod: k === 2 ? 'mid' : 'far', seed: 11 * k + i, variant: i % 3, scale: height * (0.7 + 0.5 * rand()), x: r * Math.cos(a), z: r * Math.sin(a), turn: rand() * tau, tone: straw ? [1.9, 1.15, 0.9] : [0.95, 0.85, 0.7] })
+  }
+  plant('sedge', 'sedge', { lod: 'mid', seed: 5, scale: 0.72, tone: [1.1, 0.95, 0.8] })
+  plant('dock', 'dock', { lod: 'far', seed: 2, scale: 0.42 })
+  plant('plantain', 'plantain', { lod: 'mid', seed: 4, scale: 1.25 })
+  plant('dandelion', 'dandelion', { lod: 'far', seed: 9, scale: 1.1 })
+  plant('nettle', 'nettle', { lod: 'mid', seed: 3, scale: 0.6 })
+  // Curled beech and maple-coloured leaves, a hand of variants.
+  for (const [k, colour] of [0x8a5a22, 0x6b3c1a, 0xa8832f, 0x4a3018].entries()) {
+    const curl = 0.25 + 0.55 * rand(), roll = (rand() - 0.5) * 1.8, l = 0.062 + 0.014 * k % 0.03, w = 0.036 + 0.008 * (k % 3)
+    const g = grid(6, 12, (u, v) => {
+      const s = u * 2 - 1, outline = Math.sin(Math.PI * Math.min(1, v * 0.97 + 0.02)) ** 0.8 * (1 - 0.25 * v) * (1 + 0.11 * Math.sin(v * 33 + s * 2))
+      const x = s * w / 2 * outline, z = (v - 0.5) * l
+      return [x, 0.004 + 0.34 * curl * (Math.abs(s) ** 1.6 * outline * w * 0.55 + (v - 0.45) ** 2 * l * 0.9) + roll * x * (v - 0.5) * 0.6, z]
+    })
+    const n = g.attributes.normal
+    if (n.getY(45) < 0) { g.index.array.reverse(); for (let i = 0; i < n.array.length; i++) n.array[i] *= -1 }
+    const c = new Color(colour), { position: p, uv } = paint(g, 0xffffff).attributes, col = g.attributes.color
+    for (let i = 0; i < p.count; i++) {
+      const s = Math.abs(uv.getX(i) * 2 - 1), vein = s < 0.05 ? 1.45 : 1, spot = 0.72 + 0.9 * (0.5 + noise(p.getX(i) * 60, k * 3, p.getZ(i) * 60, 9)), rim = 1 - 0.35 * s * s
+      col.setXYZ(i, c.r * vein * spot * rim, c.g * vein * spot * rim, c.b * vein * spot * rim)
+    }
+    parts.push({ rig: 'leaf' + k, mat: 'plant', geometry: g })
+  }
+  for (const [k, seed, size] of [[0, 12, [1.5, 0.85, 1.2]], [1, 27, [1.1, 0.7, 1.35]], [2, 44, [1.0, 0.72, 0.9]]]) {
+    const g = rock(seed, size, 8, 'field', 'sandstone', 1.1)
+    parts.push({ rig: 'pebble' + k, mat: 'stone', geometry: paint(g, 0xffffff) })
+  }
+  for (const k of [0, 1]) {
+    const line = Array.from({ length: 5 }, (_, i) => [(i - 2) * 0.055, 0.004 + 0.004 * rand(), (rand() - 0.5) * 0.03]), g = rope(line, 0.0032 + 0.0012 * k, { n: 5, steps: 10 })
+    parts.push({ rig: 'twig' + k, mat: 'plant', geometry: paint(g, 0x3c2c1e) })
+  }
+  for (const k of [0, 1, 2]) {
+    const g = split(lump([0, 0, 0], [0, 1, 0], [1, 0.72, 0.9], 60 + k), 0.42), { position: p } = g.attributes
+    for (let i = 0; i < p.count; i++) { const s = 1 + 0.34 * noise(p.getX(i) * 2.1, p.getY(i) * 2.1, p.getZ(i) * 2.1, 70 + k); p.setXYZ(i, p.getX(i) * s, p.getY(i) * s, p.getZ(i) * s) }
+    g.computeVertexNormals(); paint(g, 0xffffff)
+    for (let i = 0; i < p.count; i++) { const d = 1.15 + 0.6 * smooth(-0.5, 0.5, p.getY(i)) + 0.3 * noise(p.getX(i) * 4, p.getY(i) * 4, p.getZ(i) * 4, 8); g.attributes.color.setXYZ(i, d, d, d) }
+    parts.push({ rig: 'clod' + k, mat: 'mud', geometry: g })
+  }
+  for (const k of [0, 1]) {
+    const g = lump([0, 0, 0], [0, 1, 0], [1, 0.7, 0.85], 80 + k)
+    parts.push({ rig: 'crumb' + k, mat: 'mud', geometry: paint(g, 0xffffff) })
+  }
+  save('lane', parts)
 }
