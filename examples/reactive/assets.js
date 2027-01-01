@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
 // Load the packed meshes and finishes once. Every scene shares them.
-import { RepeatWrapping, SRGBColorSpace, TextureLoader } from 'three'
+import { LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, TextureLoader } from 'three'
 import { unpack } from './pack.js'
+import { mipsOfSpray } from './foliage.js'
 import { makeMaterials, mapNames, models } from './workshop.js'
 
 const loader = new TextureLoader(), textures = []
@@ -11,6 +12,7 @@ async function texture(name, colour) {
   const t = await loader.loadAsync(new URL(`./maps/${name}.webp`, import.meta.url).href)
   t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 8
   if (colour) t.colorSpace = SRGBColorSpace
+  if (name.startsWith('needles')) { t.mipmaps = mipsOfSpray(t.image); t.generateMipmaps = false; t.minFilter = LinearMipmapLinearFilter }
   textures.push(t)
   return t
 }

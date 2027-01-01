@@ -184,7 +184,7 @@ void main() {
   vec4 wallX = texture2D(grains, vAt.zy * .94);
   vec4 wallZ = texture2D(grains, vAt.xy * .94);
   vec4 wall = mix(wallX, wallZ, slope.y / max(.001, slope.x + slope.y));
-  float vertical = 1. - smoothstep(.13, .8, n.y);
+  float vertical = 1. - smoothstep(.13, soil == 1 ? .6 : .8, n.y);
   grains1 = mix(grains1, wall, vertical);
   vec4 crystals = mix(texture2D(grains, vAt.zy * 2.67), texture2D(grains, vAt.xy * 2.67),
     slope.y / max(.001, slope.x + slope.y));
@@ -201,11 +201,12 @@ void main() {
   if (soil == 0) {
     // Compressed snow is denser and transmits more blue skylight.
     // Microfacets live in the surface, and vanish below a pixel.
-    vec2 bump = coarse * (.086 + .29 * broken) + fine * (.155 + .14 * broken);
+    vec4 flakes = mix(vec4(.5), texture2D(grains, r * 7.1), micro);
+    vec2 bump = coarse * (.086 + .29 * broken) + fine * (.155 + .14 * broken) + (flakes.rg - .5) * .34;
     bump += (drift.rg - .5) * vec2(.11, .143);
     n = normalize(n + vec3(bump.x, (wall.a - .5) * vertical * .68, bump.y) * (1. - .36 * pressed));
     float ndl = max(0., dot(n, groundSun));
-    float frost = .944 + .096 * (drift.a - .5) + .047 * chip + .085 * (grains2.a - .5);
+    float frost = .944 + .096 * (drift.a - .5) + .047 * chip + .085 * (grains2.a - .5) + .10 * (flakes.a - .5);
     float crustLight = 1. + broken * (.37 * chip - .24 * (1. - crust));
     vec3 blue = mix(vec3(.56, .71, .82), vec3(.087, .365, .84), clamp(sink * .86 + broken * .32, 0., 1.));
     vec3 scatter = skyColour * blue * sky * ao;
@@ -229,13 +230,28 @@ void main() {
     float damp = clamp(.12 + .70 * soaked + .22 * pressed + .09 * chip, 0., 1.);
     float calm = smoothstep(.84, 1., damp + .06 * (grains2.a - .5)) * smoothstep(.93, .992, vNormalGround.y) * (1. - .8 * smoothstep(.1, .5, vState.w));
     vec3 level = n;
-    vec4 grit = mix(vec4(.5), texture2D(grains, r * 6.3), micro);
-    vec2 bump = (coarse * (.27 + .15 * broken) + fine * .36 + (grit.rg - .5) * .62) * (1. - .45 * damp);
+    // Shift the crumbs by their own height, so they stand up at a low angle.
+    // The filter follows the area of a pixel, as the map is anisotropic.
+    float grainy = sqrt(length(dFdx(vAt)) * length(dFdy(vAt)));
+    float near = 1. - smoothstep(.0014, .009, grainy);
+    vec2 lean = eye.xz / max(.38, eye.y) * (grains2.a - .45) * .011 * near * (1. - vertical);
+    vec2 q = p + lean, s = mat2(.8, .6, -.6, .8) * q;
+    grains2 = mix(texture2D(grains, s * 2.27), crystals, vertical);
+    fine = (grains2.rg - .5) * 2.;
+    vec4 grit = mix(vec4(.5), mix(texture2D(grains, s * 5.1), crystals, vertical), near);
+    vec4 dust = mix(vec4(.5), texture2D(grains, q * 15.7), 1. - smoothstep(.0006, .0036, grainy));
+    // Crumbs stand on the crust. Their tops dry first and turn pale.
+    float crumb = smoothstep(.50, .72, grit.a) * (1. - .55 * pressed);
+    vec2 bump = (coarse * (.27 + .15 * broken) + fine * .42 + (grit.rg - .5) * .5 + (dust.rg - .5) * .12) * (1. - .45 * damp);
     n = normalize(n + vec3(bump.x, 0., bump.y));
     float ndl = max(0., dot(n, groundSun));
     vec3 earth = mix(vec3(.158, .108, .066), vec3(.036, .0235, .0142), damp);
     earth *= 1. - .18 * smoothstep(.04, .37, sink);
-    earth *= max(.3, 1. + .52 * chip + .55 * (grains2.a - .5) + .85 * (grit.a - .5));
+    earth *= max(.3, 1. + .52 * chip + .62 * (grains2.a - .5) + .5 * (grit.a - .5) + .28 * (dust.a - .5));
+    // Dark gaps between the crumbs.
+    earth *= 1. - .5 * near * (1. - smoothstep(.16, .42, .6 * grit.a + .4 * grains2.a)) * (1. - .6 * damp);
+    float crisp = smoothstep(.42, .66, .6 * grains1.a + .4 * grains2.a) * (1. - .85 * damp);
+    earth = mix(earth, vec3(.235, .168, .108) * (.8 + .5 * dust.a), (.28 + .5 * crumb) * crisp);
     colour = earth * (skyColour * sky + sunlight * ndl * light) * ao;
     rough = .92 - .40 * damp;
     vec3 halfway = groundHalf(groundSun + eye);
@@ -273,7 +289,8 @@ void main() {
     float ridge = (p.y + .24 * p.x) * 47. + drift.a * 5.1 + grains1.a * .21 + texture2D(grains, r * .023).a * 15.;
     float wave = (sin(ridge) - .37 * sin(2. * ridge)) * (1. - pressed) * ripples;
     wave *= smoothstep(.18, .66, drift.a) * (1. - .64 * wet);
-    vec2 bump = (coarse * (.084 + broken * .13) + fine * .21) * (1. - (.41 + .31 * wet) * pressed)
+    vec4 grit = mix(vec4(.5), texture2D(grains, p * 8.3), micro);
+    vec2 bump = (coarse * (.084 + broken * .13) + fine * .21 + (grit.rg - .5) * .42) * (1. - (.41 + .31 * wet) * pressed)
       + wave * vec2(.037, .172);
     n = normalize(n + vec3(bump.x, 0., bump.y));
     float ndl = max(0., dot(n, groundSun));
@@ -282,7 +299,7 @@ void main() {
     // between them pick up light even under a grazing view.
     float damp = wet * smoothstep(.33, .85, drift.a + .21 * chip);
     float lug = wet * smoothstep(.642, .84, pressed);
-    dune *= 1. + .22 * (drift.a - .5) + .068 * chip + .54 * (facets.b - .5) * micro
+    dune *= 1. + .22 * (drift.a - .5) + .068 * chip + .54 * (facets.b - .5) * micro + .22 * (grit.a - .5)
       - .21 * pressed - .16 * damp - .31 * lug;
     colour = dune * (skyColour * sky + sunlight * ndl * light) * ao;
     float sheen = pow(1. - max(0., dot(n, eye)), 5.);

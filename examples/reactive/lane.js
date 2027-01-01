@@ -10,6 +10,7 @@ import {
 } from 'three'
 import { grain, noise, smooth } from '../../src/reactive/terrain.js'
 import { bulge, cask } from './cask.js'
+import { faceUp, makeSward } from './foliage.js'
 
 const { PI, abs, cos, exp, floor, max, min, sin, sqrt } = Math
 const pitch = 3.4, rut = 0.98, sunk = 0.03
@@ -88,6 +89,16 @@ function reflection(horizon, zenith, sun, direction) {
   return map
 }
 
+// A round dark spot that fades to its rim.
+function blot() {
+  const g = new BufferGeometry(), p = [0, 0, 0], c = [0.012, 0.008, 0.005, 0.72], index = [], n = 10
+  for (const [r, a] of [[0.55, 0.5], [1, 0]]) for (let i = 0; i < n; i++) { const t = i / n * 2 * PI; p.push(0.022 * r * cos(t), 0, 0.036 * r * sin(t)); c.push(0.012, 0.008, 0.005, a) }
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; index.push(0, 1 + j, 1 + i, 1 + i, 1 + j, 1 + n + i, 1 + j, 1 + n + j, 1 + n + i) }
+  g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(c), 4))
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(p.map((_, i) => i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(index)
+  return g
+}
+
 // A sheet of quads with its own buffers, rewritten when the view moves on.
 function sheet(rows, columns, count, colours, material) {
   const n = (rows + 1) * (columns + 1), g = new BufferGeometry(), index = []
@@ -106,21 +117,27 @@ const touch = mesh => { for (const a of Object.values(mesh.geometry.attributes))
 const rows = 128, step = 0.25, origin = 52
 const spread = [-0.16, -0.07, 0, 0.07, 0.15, 0.26, 0.42, 0.65, 1, 1.5, 2.2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13.5, 15, 17, 19, 21, 24, 27, 31, 37, 46]
 
-export function makeLane(ground, seed, grade, { lane, materials, sod }) {
+export function makeLane(ground, seed, grade, { lane, materials, sod, lean: sparse }) {
   const group = new Group(), sets = new Map()
   const matrix = new Matrix4(), q = new Quaternion(), tip = new Quaternion(), at = new Vector3(), size = new Vector3(), up = new Vector3(0, 1, 0), lean = new Vector3(), tone = new Color()
-  const plants = new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.72 })
+  const plants = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), fallen = new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.62 })
   const loose = materials.mud.clone(), stone = materials.stone.clone(), pool = new MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.04, metalness: 0, depthWrite: false })
   stone.roughness = 0.8; loose.color.setRGB(1.12, 0.95, 0.74)
   pool.polygonOffset = true; pool.polygonOffsetFactor = -1; pool.polygonOffsetUnits = -1
   const turf = new MeshStandardMaterial({ vertexColors: true, ...sod })
-  const limit = { grass0: 1500, grass1: 620, grass2: 420, leaf0: 360, leaf1: 360, leaf2: 360, leaf3: 360, sedge: 60, dock: 40, plantain: 90, dandelion: 60, nettle: 50, twig0: 60, twig1: 60, crumb0: 900, crumb1: 900, clod0: 420, clod1: 420, clod2: 420, pebble0: 110, pebble1: 110, pebble2: 110 }
+  const limit = { grass0: 1500, grass1: 620, grass2: 420, leaf0: 360, leaf1: 360, leaf2: 360, leaf3: 360, sedge: 60, dock: 40, plantain: 90, dandelion: 60, nettle: 50, twig0: 60, twig1: 60, crumb0: sparse ? 800 : 1600, crumb1: sparse ? 800 : 1600, clod0: 420, clod1: 420, clod2: 420, pebble0: 110, pebble1: 110, pebble2: 110 }
   for (const { rig, mat, geometry } of lane.meshes) {
-    const mesh = new InstancedMesh(geometry, mat === 'plant' ? plants : mat === 'stone' ? stone : loose, limit[rig] ?? 60)
+    const leaf = /^(leaf|twig)/.test(rig)
+    const mesh = new InstancedMesh(mat === 'plant' && !leaf ? faceUp(geometry, /^(grass|sedge)/.test(rig) ? 0.8 : 0.5) : geometry, leaf ? fallen : mat === 'plant' ? plants : mat === 'stone' ? stone : loose, limit[rig] ?? 60)
     mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = !/^(leaf|crumb)/.test(rig)
     mesh.setColorAt(0, tone.setScalar(1))
     sets.set(rig, mesh); group.add(mesh)
   }
+  // A soft dark spot holds every leaf to the ground.
+  const spot = new MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 1 })
+  spot.polygonOffset = true; spot.polygonOffsetFactor = -2; spot.polygonOffsetUnits = -2
+  const spots = new InstancedMesh(blot(), spot, 1500)
+  spots.count = 0; spots.frustumCulled = false; spots.renderOrder = 1; group.add(spots); sets.set('spot', spots)
   function place(rig, colour) {
     const mesh = sets.get(rig)
     if (mesh.count === mesh.instanceMatrix.count) return -1
@@ -143,17 +160,26 @@ export function makeLane(ground, seed, grade, { lane, materials, sod }) {
   const heap = sheet(9, 72, 1, 3, loose)
   heap.castShadow = true; group.add(heap)
 
+  /** Colour of the meadow as a factor on the sod, shared by the sheet and every tuft. */
+  function hue(x, z, d, out) {
+    const dry = smooth(-0.2, 0.4, noise(x * 0.23, z * 0.31, seed + 35)), lush = smooth(0.02, 0.4, noise(x * 0.31 + 9, z * 0.27, seed + 36))
+    const wood = smooth(12, 22, d + 5 * noise(x * 0.2, z * 0.2, seed + 37))
+    const k = (1.05 + 0.6 * noise(x * 0.45, z * 0.45, seed + 33) + 0.5 * noise(x * 1.9, z * 1.9, seed + 34)) * (1.06 - 0.5 * wood)
+    return out.setRGB(k * (1 + 0.4 * dry - 0.22 * lush), k * (1 + 0.16 * dry), k * (1 + 0.1 * dry - 0.1 * lush + 0.25 * wood))
+  }
+  /** Height of the sod above the bed, with hummocks further out. */
+  const swell = (x, z, s) => 0.035 + 0.03 * noise(x * 2.3, z * 2.3, seed + 31) + 0.024 * s + 0.02 * noise(x * 7, z * 7, seed + 32)
+    + smooth(1.5, 6, s) * (0.16 * noise(x * 0.9, z * 0.8, seed + 38) + 0.07 * noise(x * 2.1, z * 1.9, seed + 39))
   function meadow(mesh, row) {
     const { side } = mesh.userData, { position: p, uv, color, normal } = mesh.geometry.attributes, w = spread.length
     for (let j = 0, k = 0; j <= rows; j++) {
       const z = row * 4 + (j - origin) * step * (1 + 0.055 * max(0, abs(j - origin) - 40)), edge = border(side, z, seed)
       for (let i = 0; i < w; i++, k++) {
         const d = edge + spread[i], x = side * d
-        const lift = i < 3 ? [-0.075, -0.03, 0.012][i] : 0.035 + 0.03 * noise(x * 2.3, z * 2.3, seed + 31) + 0.024 * spread[i] + 0.02 * noise(x * 7, z * 7, seed + 32)
+        const lift = i < 3 ? [-0.075, -0.03, 0.012][i] : swell(x, z, spread[i])
         p.setXYZ(k, x, ground.surfaceAt(x, z, sample).undisturbed + lift, z); uv.setXY(k, x / 1.4, z / 1.4)
-        const bare = i < 4 ? [0.5, 0.52, 0.66, 0.85][i] : 1, far = smooth(3, 16, spread[i])
-        const shade = bare * (1.05 + 0.75 * noise(x * 0.45, z * 0.45, seed + 33) + 0.4 * noise(x * 1.9, z * 1.9, seed + 34)) * (1.1 + 0.25 * far), dry = smooth(-0.15, 0.4, noise(x * 0.23, z * 0.31, seed + 35))
-        color.setXYZ(k, shade * (1 + 0.5 * dry), shade * (1 + 0.1 * dry), shade)
+        const bare = i < 4 ? [0.5, 0.52, 0.66, 0.85][i] : 1
+        hue(x, z, spread[i], tone); color.setXYZ(k, bare * tone.r, bare * tone.g, bare * tone.b)
       }
     }
     // Smooth slopes straight from the grid, without an index walk.
@@ -183,8 +209,13 @@ export function makeLane(ground, seed, grade, { lane, materials, sod }) {
     }
     touch(water)
   }
+  // Short undergrowth at the lane, then ever fewer and wider tufts up to
+  // the wood. Each strip of four metres is laid out once and stays.
+  const sward = makeSward({ seed: seed + 400, lean: sparse, material: plants, border: (side, z) => border(side, z, seed), hue,
+    floor: (x, z, d) => ground.surfaceAt(x, z, sample).undisturbed + swell(x, z, d) })
+  group.add(sward.group)
   const path = []
-  const kinds = { plants: /^(grass|sedge|dock|plant|dand|nett)/, litter: /^(leaf|twig)/, stones: /^pebble/, grit: /^crumb/ }
+  const kinds = { plants: /^(grass|sedge|dock|plant|dand|nett)/, litter: /^(leaf|twig|spot)/, stones: /^pebble/, grit: /^crumb/ }
   const only = kind => [...sets].filter(([rig]) => kinds[kind].test(rig)).map(([, mesh]) => mesh)
   const clear = kind => { for (const mesh of only(kind)) mesh.count = 0; for (let i = path.length - 1; i >= 0; i--) if (path[i].kind === kind) path.splice(i, 1) }
   const send = kind => { for (const mesh of only(kind)) { mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true } }
@@ -195,10 +226,10 @@ export function makeLane(ground, seed, grade, { lane, materials, sod }) {
       for (let j = a; j <= b; j++) for (let i = -m; i <= m; i++) {
         const x = (i + g(i, j, 1)) * pace, z = (j + g(i, j, 2)) * pace, side = x < 0 ? -1 : 1, d = abs(x) - border(side, z, seed), c = g(i, j, 3)
         if (d < from || d > to || c < 0.12 + 0.6 * smooth(-0.15, 0.3, noise(x * 0.7, z * 0.7, seed + 41))) continue
-        const v = g(i, j, 4), h = (d < 0.18 ? 0.62 : 0.85) * tall * (0.75 + 0.55 * v)
+        const v = g(i, j, 4), h = (d < 0.18 ? 0.62 : 0.85) * tall * (0.6 + 0.75 * v)
         settle(x, z, v * 40, 0.015, 0.35); size.set(h * 1.15, h, h * 1.15)
-        const dry = smooth(0.05, 0.45, noise(x * 0.5, z * 0.5, seed + 42)), t = 0.75 + 0.5 * g(i, j, 5)
-        place(d < 0.25 ? c < 0.7 ? 'grass2' : 'grass0' : c < 0.8 ? 'grass0' : 'grass1', tone.setRGB(t * (1 + 0.35 * dry), t, t * 0.9))
+        const dry = smooth(0.05, 0.45, noise(x * 0.5, z * 0.5, seed + 42)), t = 0.5 + 0.4 * g(i, j, 5)
+        place(d < 0.25 ? c < 0.7 ? 'grass2' : 'grass0' : c < 0.8 ? 'grass0' : 'grass1', tone.setRGB(t * (1.02 + 0.5 * dry), t * (0.96 + 0.1 * dry), t * (1.1 + 0.3 * dry)))
       }
     }
     grassy(0.25, -0.06, 1.5, 3.7, 0.66); grassy(0.55, 1.5, 6, 8, 1)
@@ -222,9 +253,13 @@ export function makeLane(ground, seed, grade, { lane, materials, sod }) {
       const drift = smooth(0.0, 0.42, noise(x * 1.1, z * 0.8, seed + 43)), near = exp(-(((abs(x) - border(side, z, seed) + 0.12) / 0.3) ** 2))
       if (c > 0.06 + 0.36 * drift + 0.34 * near) continue
       const kind = floor(v * 4), t = 0.55 + 0.75 * g(i, j, 25), s = 0.75 + 0.6 * g(i, j, 26)
-      settle(x, z, v * 90, 0.004)
-      q.multiply(tip.setFromAxisAngle(lean.set(1, 0, 0), (g(i, j, 27) - 0.5) * 0.7)); size.set(s, s * (0.4 + 0.7 * g(i, j, 28)), s)
-      const n = place('leaf' + kind, tone.setScalar(t))
+      // Every third leaf is half trodden into the mud and takes its colour.
+      const sunk = g(i, j, 29) < 0.36, curl = sunk ? 0.5 + 0.5 * g(i, j, 28) : 1.1 + 1.7 * g(i, j, 28)
+      settle(x, z, v * 90, 0.0035); size.set(s * 1.5, 1, s * 1.5)
+      place('spot', tone.setScalar(1))
+      at.y += sunk ? -0.0065 : 0.001
+      q.multiply(tip.setFromAxisAngle(lean.set(1, 0, 0.6).normalize(), (g(i, j, 27) - 0.5) * (sunk ? 0.5 : 0.6))); size.set(s, s * curl, s)
+      const n = place('leaf' + kind, sunk ? tone.setRGB(0.42 * t, 0.46 * t, 0.62 * t) : tone.setRGB(0.74 * t, 0.8 * t, 1.05 * t))
       if (n >= 0 && abs(x) < 0.62) path.push({ kind: 'litter', mesh: sets.get('leaf' + kind), n, x, z, q: q.clone(), size: size.clone() })
       if (c < 0.012) { at.y += 0.002; size.set(1, 1, 1); place('twig' + (v < 0.5 ? 0 : 1), tone.setScalar(t)) }
     }
@@ -245,10 +280,10 @@ export function makeLane(ground, seed, grade, { lane, materials, sod }) {
   function grit(z0) {
     clear('grit')
     // Grit and small crumbs close to the cask, where the eye can count them.
-    for (let j = floor((z0 - 6.5) / 0.14); j <= (z0 + 7) / 0.14; j++) for (let i = -12; i <= 12; i++) {
-      const x = (i + g(i, j, 41)) * 0.14, z = (j + g(i, j, 42)) * 0.14, c = g(i, j, 43), v = g(i, j, 44)
+    for (let j = floor((z0 - 6.5) / 0.11); j <= (z0 + 7) / 0.11; j++) for (let i = -21; i <= 21; i++) {
+      const x = (i + g(i, j, 41)) * 0.11, z = (j + g(i, j, 42)) * 0.11, c = g(i, j, 43), v = g(i, j, 44)
       if (c > 0.25 + 0.65 * smooth(-0.1, 0.3, noise(x * 1.9, z * 1.6, seed + 44))) continue
-      const s = 0.0035 + 0.011 * v ** 4, stone = c < 0.13, t = 0.7 + 0.8 * g(i, j, 45), kind = 'crumb' + floor(c * 97 % 2)
+      const s = 0.0035 + 0.0125 * v ** 3, stone = c < 0.07, t = 0.7 + 0.8 * g(i, j, 45), kind = 'crumb' + floor(c * 97 % 2)
       settle(x, z, v * 90, 0.15 * s, 0); size.setScalar(s)
       const n = place(kind, stone ? tone.setRGB(0.2 * t, 0.19 * t, 0.21 * t) : tone.setRGB(0.1 * t, 0.07 * t, 0.045 * t))
       if (n >= 0 && abs(x) < 0.5) path.push({ kind: 'grit', mesh: sets.get(kind), n, x, z, q: q.clone(), size: size.clone() })
@@ -315,6 +350,7 @@ export function makeLane(ground, seed, grade, { lane, materials, sod }) {
     },
     update(s) {
       const row = Math.round(s.z / 4)
+      sward.update(s.z, last === undefined || abs(row - last) > 1)
       const far = last === undefined || abs(row - last) > 1
       if (row !== last) { last = row; due = 0 }
       do if (due < jobs.length) jobs[due++](row)
@@ -322,7 +358,8 @@ export function makeLane(ground, seed, grade, { lane, materials, sod }) {
       push(s)
     },
     dispose() {
-      for (const m of [plants, loose, stone, pool, turf]) m.dispose()
+      for (const m of [plants, fallen, spot, loose, stone, pool, turf]) m.dispose()
+      sward.dispose()
       for (const t of mirrors.values()) t.dispose()
       for (const m of sets.values()) m.dispose()
     }

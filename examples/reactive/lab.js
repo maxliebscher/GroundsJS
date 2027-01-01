@@ -20,12 +20,13 @@ document.documentElement.classList.toggle('clean', query.has('clean'))
 const pick = name => Math.max(0, pieces.findIndex(p => p.material === name || p.id === (name === 'drive' ? 'axle' : name)))
 const opening = pick(query.get('mode') ?? query.get('ground')), first = loadPiece(pieces[opening].id, pieces[opening].material)
 first.catch(() => {})
-const options = { canvas, antialias: true, powerPreference: 'high-performance' }
+// An opaque canvas. Otherwise the thin edges of needles let the page shine through.
+const options = { canvas, alpha: false, antialias: true, powerPreference: 'high-performance' }
 const nodes = query.get('backend') !== 'webgl' && (navigator.gpu || query.get('backend') === 'webgpu')
 const code = nodes ? import('../../src/nodes/reactive.js') : import('../../src/reactive/index.js')
 const renderer = nodes ? new (await import('three/webgpu')).WebGPURenderer(options) : new WebGLRenderer(options)
 if (nodes) await renderer.init()
-const { createReactiveGround } = await code
+const { createReactiveGround } = await code, tsl = nodes ? await import('three/tsl') : null
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap
 renderer.setPixelRatio(Math.min(1.5, devicePixelRatio))
 const events = new AbortController()
@@ -38,7 +39,7 @@ async function build(i) {
   const spec = pieces[i], kit = await (i === opening ? first : loadPiece(spec.id, spec.material)), scene = new Scene()
   if (disposed) return
   const ground = createReactiveGround(fieldOptions(spec, seed, quality))
-  const landscape = makeLandscape(scene, ground, seed, kit, spec.grade)
+  const landscape = makeLandscape(scene, ground, seed, { ...kit, lean: quality === 'low' }, spec.grade, tsl)
   const load = makeLoad(spec.id, kit.packs, kit.materials), sim = makeTracks(ground, load)
   scene.add(ground.group, load.root)
   if (load.station) scene.add(load.station)
