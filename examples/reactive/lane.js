@@ -13,7 +13,7 @@ import { bulge, cask } from './cask.js'
 import { faceUp, makeSward } from './foliage.js'
 
 const { PI, abs, cos, exp, floor, max, min, sin, sqrt } = Math
-const pitch = 3.4, rut = 0.98, sunk = 0.03
+const pitch = 3.4, rut = 0.98, sunk = 0.065
 const wander = (side, z) => side * rut + 0.09 * noise(z * 0.31, side * 7, 5)
 /** Distance of the sod from the middle of the lane. */
 const border = (side, z, seed) => 1.72 + 0.5 * noise(z * 0.42, side * 3, seed + 3) + 0.22 * noise(z * 1.9, side * 5, seed + 4)
@@ -24,7 +24,7 @@ function hollow(k, side, seed, out) {
   out.none = grain(k, 2, s) < 0.06
   out.z = (k + (side > 0 ? 0.26 : 0.72) + 0.3 * (grain(k, 3, s) - 0.5)) * pitch
   out.x = broad ? side * (1.38 + 0.14 * grain(k, 4, s)) : wander(side, out.z)
-  out.a = broad ? 0.6 + 0.25 * grain(k, 5, s) : 0.65 + 0.4 * grain(k, 5, s)
+  out.a = broad ? 0.45 + 0.19 * grain(k, 5, s) : 0.49 + 0.3 * grain(k, 5, s)
   out.b = broad ? 0.31 + 0.07 * grain(k, 6, s) : 0.16 + 0.06 * grain(k, 6, s)
   return out
 }
@@ -61,9 +61,9 @@ export function laneHeight(grade, seed) {
       const r2 = reach(p, x, z, seed)
       if (r2 > 7) continue
       const level = p.z * grade - sunk
-      // On the lower side of the slope a hollow needs a bank. Let it run out
-      // gently, or it stands on the lane like a cut-off block.
-      h += (level - 0.052 + 0.060 * min(1.5, r2) + 0.008 * noise(x * 11, z * 11, seed + 12) - h) * (1 - smooth(1.7, 7, r2)) * smooth(0.58, 0.74, d)
+      // Level water on a slope needs a bank on its lower side. Short hollows
+      // below the lane keep that bank low, and it runs out gently.
+      h += (level - 0.052 + 0.052 * min(1.5, r2) + 0.008 * noise(x * 11, z * 11, seed + 12) - h) * (1 - smooth(1.7, 7, r2)) * smooth(0.58, 0.88, d)
     }
     return h
   }

@@ -142,17 +142,20 @@ function step() {
   if (auto && ++age >= 560) show(index + 1)
 }
 // A weak graphics chip gets fewer pixels, step by step, until the load rolls
-// smoothly. A step that does not help is taken back and ends the search.
-let detail = 1, seen = 0, spent = 0, before = Infinity, settled = false
+// smoothly. A step that does not help is taken back. Every load ends its own
+// search, since a wagon in snow may be limited by something else than mud.
+let detail = 1, before = Infinity, judged
+const times = [], settled = new Set()
 function ease(passed) {
-  if (settled || document.documentElement.dataset.loaded !== 'true' || passed >= 100) return
-  spent += passed
-  if (++seen < 80) return
-  const mean = spent / seen
-  seen = spent = 0
-  if (mean > before * 0.95) { detail /= 0.84; settled = true }
-  else if (mean < 24 || detail < 0.62) { settled = mean < 24 && detail < 1; return }
-  else { before = mean; detail *= 0.84 }
+  if (document.documentElement.dataset.loaded !== 'true' || settled.has(index)) return
+  if (judged !== index) { judged = index; times.length = 0; before = Infinity }
+  if (times.push(passed) < 70) return
+  // The middle value ignores single hitches.
+  const usual = times.sort((a, b) => a - b)[35]
+  times.length = 0
+  if (usual > before * 0.95) { detail /= 0.84; settled.add(index) }
+  else if (usual < 24 || detail < 0.62) { if (detail < 1) settled.add(index); return }
+  else { before = usual; detail *= 0.84 }
   renderer.setPixelRatio(fullDetail * detail); resize()
 }
 function frame(now) {
