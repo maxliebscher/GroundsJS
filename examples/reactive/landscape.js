@@ -136,7 +136,8 @@ function verge(ground, seed, { forest, leaves, materials, lean }) {
     if (tree ? !wooded : material === 'snow') continue
     const room = { full: 40, mid: 150, rock: 90 }[rig.slice(0, -1)]
     const mesh = new InstancedMesh(geometry, mat === 'needles' ? foliage : mat === 'stone' ? stone : materials.bark, room)
-    mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0
+    // The shadow map ends before the middle trees begin.
+    mesh.castShadow = !rig.startsWith('mid'); mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0
     if (!sets.has(rig)) sets.set(rig, [])
     sets.get(rig).push(mesh); group.add(mesh)
   }
@@ -146,11 +147,17 @@ function verge(ground, seed, { forest, leaves, materials, lean }) {
       mesh.setMatrixAt(mesh.count++, matrix.compose(coord, q, scale))
     }
   }
-  let row = Infinity
-  function move(x, z) {
+  let row = Infinity, seen = Infinity
+  const gaze = new Vector3()
+  /** Plant the trees around the load that the camera can see or that may shade it. */
+  function move(x, z, camera) {
     const v = Math.round(z / 4)
-    if (row === v) return
-    row = v
+    camera.getWorldDirection(gaze)
+    const heading = Math.round(Math.atan2(gaze.x, gaze.z) / 0.2) * 0.2, half = Math.atan(Math.tan(camera.fov * PI / 360) * camera.aspect) + 0.12
+    const key = Math.round(heading * 50) + 1e3 * Math.ceil(half * 10)
+    if (row === v && seen === key) return
+    row = v; seen = key
+    const eye = camera.position
     for (const set of sets.values()) for (const mesh of set) mesh.count = 0
     for (let j = v - 11; j <= v + 11; j++) for (let i = -11; i <= 11; i++) {
       const a = grain(i, j, seed), b = grain(i, j, seed + 17), c = grain(i, j, seed + 25), d = grain(i, j, seed + 75)
@@ -158,6 +165,10 @@ function verge(ground, seed, { forest, leaves, materials, lean }) {
       if (side < (wooded ? 7.8 : 3.6) + 1.2 * sin(pz * 0.5)) continue
       // Keep the low evening sun on the cask.
       if (material === 'mud' && px > 0 && side < 19) continue
+      const away = Math.hypot(px - eye.x, pz - eye.z), turn = Math.atan2(px - eye.x, pz - eye.z) - heading
+      const aside = abs(Math.atan2(sin(turn), cos(turn)))
+      // Three metres of bough may reach into the picture from outside.
+      if (abs(pz - z) > 13 || side >= 12) if (away > 5 && aside > half + Math.atan(3.4 / away) + 1.5 / away) continue
       const floor = ground.at(px, pz)
       q.setFromAxisAngle(axis, b * 2 * PI)
       // The wood closes up away from the lane. Young trees stand at its edge.
@@ -252,7 +263,7 @@ export function makeLandscape(scene, ground, seed, kit, grade = 0, tsl = null) {
     dome.position.copy(camera.position)
     near.mesh.position.set(camera.position.x, y - 0.55, camera.position.z)
     distant.mesh.position.copy(near.mesh.position)
-    rim.move(s.x, s.z); lane?.update(s)
+    rim.move(s.x, s.z, camera); lane?.update(s)
   }
   const support = { normal: [0, 1, 0] }
   function release() {

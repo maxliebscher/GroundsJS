@@ -114,10 +114,12 @@ if 'rope' in what: # three-strand hemp, U along one lay, V once around
     c = tint((.13, .085, .045), (.34, .245, .14), (.52, .41, .26))(np.clip(.10 + .55*prof + .2*yarn*prof + .3*(hair - .5), 0, 1))
     save('rope', c, 7*prof + 1.1*yarn*prof + .6*hair, .94*np.ones((N, N)), 130, 1, 256)
 
-if 'mud' in what: # drying clay with grit and torn edges, 0.5 m
-    big = noise(95, 3, 24, .9); clot = noise(96, 14, 90, .7); grit = noise(97, 90, 420, .1); tear = np.abs(noise(98, 8, 70, .9) - .5); crack = 1 - step(.006, .030, tear); stone = step(.93, .985, noise(99, 26, 130, .2))
-    t = .34*big + .36*clot + .30*grit; c = tint((.36, .345, .32), (.58, .565, .54), (.86, .85, .83))(np.clip(1.5*t - .25, 0, 1)); c *= (1 - .42*crack)[..., None]; c = mix(c, np.array([.80, .78, .74]), .5*stone[..., None])
-    save('mud', c, 3.4*clot + 2.2*big + .9*grit - 2*crack + 1.3*stone, .62 + .30*t + .06*stone, 500, .9, 512)
+if 'mud' in what: # drying clay, 0.5 m. Lumps of many sizes lie in some places, other places are wiped smooth
+    bend = .03*(noise(92, 2, 12, 1.4) - .5); big = noise(95, 2, 20, 1.7); body = warp(noise(96, 5, 200, 1.9), bend, -bend); wiped = step(.42, .74, noise(93, 2, 11, 1.6))
+    clot = step(.62, .97, warp(noise(94, 7, 60, 1.7), -bend, bend)); smear = warp(noise(91, 3, 70, 1.7, 1, 5), bend, bend); grit = step(.90, .995, noise(97, 30, 260, .8))*(1 - .8*wiped)
+    tear = np.abs(noise(98, 3, 60, 1.5) - .5); crack = (1 - step(.003, .016, tear))*step(.5, .8, noise(90, 2, 9, 1.4))
+    t = .42*big + .38*body + .20*smear; c = tint((.36, .345, .32), (.58, .565, .54), (.86, .85, .83))(np.clip(1.5*t - .25, 0, 1)); c *= (1 - .42*crack)[..., None]; c = mix(c, np.array([.80, .78, .74]), .4*grit[..., None])*.91
+    save('mud', c, 7*big + mix(7.5*body + 3.4*clot, 2.4*smear + 2*body, wiped) + .7*grit - 1.3*crack, np.clip(.60 + .34*t - .16*wiped + .06*grit, 0, 1), 500, .9, 512)
 
 if 'sod' in what: # short pasture seen from above: blades over thatch and soil, 1.4 m, its own colour
     r = np.random.default_rng(91); top = np.zeros((N, N)); c = np.array([.050, .038, .024])*(.6 + .8*noise(92, 20, 300, .4))[..., None]; green = noise(93, 2, 12, 1.1)

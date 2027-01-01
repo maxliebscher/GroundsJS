@@ -247,15 +247,25 @@ if (want('barrel')) {
   // varying thickness covers the cask, and only its raised part remains.
   const wall = x => 0.285 + 0.065 * (1 - (x / 0.475) ** 2), hoops = [0.17, 0.35, 0.445]
   const edge = x => Math.min(...hoops.map(h => Math.abs(Math.abs(x) - h)))
-  const nu = 240, nv = 116, at = (i, j) => [(i % nu) / nu * tau, (j / nv - 0.5) * 0.945]
+  // Shake the vertices of the sheet, so its grid cannot show as a weave.
+  const nu = 300, nv = 144, at = (i, j) => {
+    const k = i % nu, inner = j > 0 && j < nv ? 0.7 : 0
+    return [(k + inner * noise(k * 7.3, j * 5.1, 1, 51)) / nu * tau, ((j + inner * noise(k * 6.1, j * 7.7, 2, 52)) / nv - 0.5) * 0.945]
+  }
   const thick = (i, j) => {
     const [a, x] = at(i, j), c = Math.cos(a), t = Math.sin(a)
-    const big = noise(x * 3.1, c * 1.5, t * 1.5, 21), mid = noise(x * 9, c * 4.2, t * 4.2, 22), fine = noise(x * 30, c * 12, t * 12, 23), grit = noise(x * 70, c * 28, t * 28, 24)
-    return 0.9 * big + 0.8 * mid + 0.55 * fine + 0.34 * grit + 0.34 * smooth(0.055, 0.02, edge(x)) + 0.13 * smooth(0.4, 0.1, Math.abs(x)) - 0.50
+    const big = noise(x * 3.1, c * 1.5, t * 1.5, 21), mid = noise(x * 9, c * 4.2, t * 4.2, 22), fine = noise(x * 23, c * 9, t * 9, 23), smear = noise(x * 34, c * 2.1, t * 2.1, 24)
+    return 0.95 * big + 0.85 * mid + 0.42 * fine + 0.38 * smear + 0.34 * smooth(0.055, 0.02, edge(x)) + 0.13 * smooth(0.4, 0.1, Math.abs(x)) - 0.50
+  }
+  // Lumps of every size in some places, thin wiped smears in others.
+  const heap = (a, x) => {
+    const c = Math.cos(a), t = Math.sin(a), lumps = smooth(-0.15, 0.3, noise(x * 5, c * 2.2, t * 2.2, 25))
+    const clot = Math.abs(noise(x * 17, c * 6.3, t * 6.3, 26)) + 0.5 * Math.abs(noise(x * 31, c * 11, t * 11, 27))
+    return 0.0035 + lumps * (0.003 + 0.017 * clot) + 0.0022 * noise(x * 36, c * 2.4, t * 2.4, 28)
   }
   const coat = grid(nu, nv, (u, v) => {
     const i = Math.round(u * nu), j = Math.round(v * nv), [a, x] = at(i, j), k = thick(i, j)
-    const r = wall(x) + 0.0125 * smooth(0.026, 0.019, edge(x)) + (k < 0 ? Math.max(-0.014, k * 0.06) : 0.0075 * (1 - Math.exp(-k * 4)))
+    const r = wall(x) + 0.0125 * smooth(0.026, 0.019, edge(x)) + (k < 0 ? Math.max(-0.014, k * 0.06) : (1 - Math.exp(-k * 4)) * heap(a, x))
     return [x, 0.35 + r * Math.cos(a), r * Math.sin(a), x / 0.5, u * 4]
   }, { wrap: true })
   coat.setIndex(Array.from(coat.index.array).filter((_, n, all) => {
@@ -271,16 +281,16 @@ if (want('barrel')) {
   }
   add(parts, 'fixed', 'mud', coat)
   const rand = random(8)
-  for (let k = 0; k < 110; k++) {
-    const h = hoops[Math.floor(rand() * 3)], side = rand() < 0.5 ? -1 : 1, a = rand() * tau, x = side * (h + (rand() < 0.5 ? -1 : 1) * (0.021 + 0.012 * rand())), w = 0.006 + 0.013 * rand() ** 2, r = wall(x) + 0.001
-    add(parts, 'fixed', 'mud', lump([x, 0.35 + r * Math.cos(a), r * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], [w * 1.3, w * 0.55, w], k))
+  for (let k = 0; k < 150; k++) {
+    const h = hoops[Math.floor(rand() * 3)], side = rand() < 0.5 ? -1 : 1, a = rand() * tau, x = side * (h + (rand() < 0.5 ? -1 : 1) * (0.021 + 0.012 * rand())), w = 0.005 + 0.019 * rand() ** 3, r = wall(x) + 0.001
+    add(parts, 'fixed', 'mud', lump([x, 0.35 + r * Math.cos(a), r * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], [w * (0.8 + 0.8 * rand()), w * (0.4 + 0.3 * rand()), w * (0.8 + 0.7 * rand())], k))
   }
   for (const p of parts) { p.rig = 'roll'; if (p.mat === 'mud') p.limit = 9 }
   finish(parts, { limit: 0.07, moving: ['roll'], weather(part, q, n, sky, c) {
     if (part.mat === 'mud') {
       // Thin smears dry light, thick ones stay dark and wet.
-      const dry = clamp(0.5 + 0.9 * noise(q.x * 5, q.y * 5, q.z * 5, 31) + 0.5 * noise(q.x * 40, q.y * 40, q.z * 40, 32))
-      for (let j = 0; j < 3; j++) c[j] = mix([0.036, 0.024, 0.0145][j], [0.115, 0.080, 0.049][j], dry) / mean.mud[j]
+      const dry = smooth(0.18, 0.82, 0.5 + 1.1 * noise(q.x * 4.3, q.y * 4.3, q.z * 4.3, 31) + 0.5 * noise(q.x * 13, q.y * 13, q.z * 13, 33) + 0.22 * noise(q.x * 29, q.y * 29, q.z * 29, 32))
+      for (let j = 0; j < 3; j++) c[j] = mix([0.030, 0.0195, 0.0115][j], [0.142, 0.101, 0.064][j], dry) / mean.mud[j]
       return
     }
     const a = Math.atan2(q.z, q.y - 0.35), r = Math.hypot(q.y - 0.35, q.z), g = noise(q.x * 7, q.y * 7, q.z * 7, 8) + 0.55 * noise(q.x * 24, q.y * 24, q.z * 24, 4)
@@ -297,12 +307,49 @@ if (want('sledge')) {
   block.computeBoundingBox(); block.translate(0, top - block.boundingBox.min.y - 0.035, -0.12)
   { const p = block.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, Math.max(top + 0.002, p.getY(i))); block.computeVertexNormals() }
   add(parts, 'fixed', 'stone', block, new Color(0.60, 0.56, 0.50))
-  const P = block.attributes.position
-  for (const z of [-0.42, 0.20]) {
-    const near = []
-    for (let i = 0; i < P.count; i++) if (Math.abs(P.getZ(i) - z) < 0.05) near.push([P.getX(i), P.getY(i)])
-    const loop = hull([...near, [-0.43, 0.15], [0.43, 0.15]]), mid = [0, 0.45]
-    for (const d of [-0.016, 0.016]) add(parts, 'fixed', 'rope', rope(loop.map(([x, y]) => { const l = Math.hypot(x - mid[0], y - mid[1]); return [x + (x - mid[0]) / l * 0.014, y + (y - mid[1]) / l * 0.014, z + d + 0.01 * Math.sin(x * 9)] }), 0.014, { closed: true, steps: 130 }))
+  // Two lashings over the crossbeams. Each is one loop of rope, drawn tight
+  // over the true section of the stone to an iron ring at each end of the beam.
+  const P = block.attributes.position, I = block.index.array, r = 0.0125
+  const section = z => {
+    const cut = []
+    for (let i = 0; i < I.length; i += 3) for (let e = 0; e < 3; e++) {
+      const a = I[i + e], b = I[i + (e + 1) % 3], za = P.getZ(a) - z, zb = P.getZ(b) - z
+      if (za * zb > 0 || za === zb) continue
+      const t = za / (za - zb)
+      cut.push([mix(P.getX(a), P.getX(b), t), mix(P.getY(a), P.getY(b), t)])
+    }
+    return cut
+  }
+  for (const z of [-0.37, 0.11]) {
+    const ends = [[-0.480, 0.245], [0.480, 0.245]]
+    const strands = [-1, 1].map(side => {
+      const points = section(z + side * (r + 0.001)).filter(p => p[1] > ends[0][1] + 0.03)
+      const round = points.flatMap(([x, y]) => Array.from({ length: 14 }, (_, i) => [x + r * 0.92 * Math.cos(i / 14 * tau), y + r * 0.92 * Math.sin(i / 14 * tau)]))
+      const loop = hull([...round, ...ends]), at = ends.map(([x, y]) => loop.findIndex(p => p[0] === x && p[1] === y))
+      // The hull runs anticlockwise from the left end below the stone to the
+      // right one, and back over the top. Keep the way over the top.
+      const over = []
+      for (let i = at[1]; ; i = (i + 1) % loop.length) { over.push(loop[i]); if (i === at[0]) break }
+      const path = []
+      for (let i = 0; i + 1 < over.length; i++) {
+        const [a, b] = [over[i], over[i + 1]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.02))
+        for (let k = 0; k < n; k++) path.push([mix(a[0], b[0], k / n), mix(a[1], b[1], k / n), z + side * (r + 0.001)])
+      }
+      return [...path, [...over.at(-1), z + side * (r + 0.001)]]
+    })
+    // The rings are the lowest points, so both always lie on the hull.
+    const turn = ([x, y]) => [x, y - 0.014, z]
+    add(parts, 'fixed', 'rope', rope([turn(ends[1]), ...strands[1], turn(ends[0]), ...strands[0].reverse()], r, { closed: true, steps: 300 }))
+    for (const [e, [x, y]] of ends.entries()) {
+      // Three tight turns hold both strands together above the ring.
+      const way = strands[1].toSorted((p, q) => Math.abs(Math.hypot(p[0] - x, p[1] - y) - 0.08) - Math.abs(Math.hypot(q[0] - x, q[1] - y) - 0.08))[0]
+      const d = new Vector3(way[0] - x, way[1] - y, 0).normalize()
+      for (let k = 0; k < 3; k++) add(parts, 'fixed', 'rope', new TorusGeometry(0.0285, 0.0105, 8, 22).scale(0.72, 1, 1).rotateX(Math.PI / 2).rotateZ(Math.atan2(-d.x, d.y)).translate(x + d.x * (0.034 + 0.02 * k), y + d.y * (0.034 + 0.02 * k), z), 0xffffff)
+      const tail = new Vector3((e ? 1 : -1) * 0.022, 0.05, 0.03)
+      add(parts, 'fixed', 'rope', rope([[x + d.x * 0.05, y + d.y * 0.05, z + 0.02], [x + tail.x, y + 0.03, z + 0.045], [x + tail.x * 1.7, y - 0.012, z + 0.056], [x + tail.x * 1.9, y - 0.05, z + 0.05]], 0.0105, { steps: 14 }))
+      add(parts, 'fixed', 'iron', new TorusGeometry(0.031, 0.007, 10, 26).translate(x, y - 0.033, z), iron)
+      add(parts, 'fixed', 'iron', beam([x * 0.94, 0.181, z], [x * 1.022, 0.181, z], 0.022, 0.022, { cut: 0.004, side: [0, 1, 0] }), iron)
+    }
   }
   // Rear draw bar with a shackle for the lowering rope.
   add(parts, 'fixed', 'timber', beam([-0.5, 0.245, -0.99], [0.5, 0.245, -0.99], 0.11, 0.10, { side: [0, 1, 0] }), oak[0])

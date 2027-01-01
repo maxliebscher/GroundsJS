@@ -52,10 +52,15 @@ async function build(i) {
   const load = makeLoad(spec.id, kit.packs, kit.materials), sim = makeTracks(ground, load)
   scene.add(ground.group, load.root)
   if (load.station) scene.add(load.station)
-  for (const _ of sim.lay(!query.has('fresh'))) if (i !== opening) await share(i)
-  await share(i)
   landscape.light(evening)
   const shot = { spec, scene, ground, landscape, load, sim, kit, evening }
+  if (i === opening && !ready.size) {
+    // Draw once without a track. The graphics process compiles the shaders
+    // while this thread lays the track, and only the next picture is shown.
+    sim.reset(spec.id, false); compose(shot); renderer.render(scene, camera)
+  }
+  for (const _ of sim.lay(!query.has('fresh'))) if (i !== opening) await share(i)
+  await share(i)
   ready.set(i, shot)
   return shot
 }

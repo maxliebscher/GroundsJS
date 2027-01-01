@@ -24,7 +24,7 @@ function hollow(k, side, seed, out) {
   out.none = grain(k, 2, s) < 0.06
   out.z = (k + (side > 0 ? 0.26 : 0.72) + 0.3 * (grain(k, 3, s) - 0.5)) * pitch
   out.x = broad ? side * (1.38 + 0.14 * grain(k, 4, s)) : wander(side, out.z)
-  out.a = broad ? 0.78 + 0.3 * grain(k, 5, s) : 0.85 + 0.5 * grain(k, 5, s)
+  out.a = broad ? 0.6 + 0.25 * grain(k, 5, s) : 0.65 + 0.4 * grain(k, 5, s)
   out.b = broad ? 0.31 + 0.07 * grain(k, 6, s) : 0.16 + 0.06 * grain(k, 6, s)
   return out
 }
@@ -59,9 +59,11 @@ export function laneHeight(grade, seed) {
       const p = hollow(j, side, seed, pan)
       if (p.none) continue
       const r2 = reach(p, x, z, seed)
-      if (r2 > 3.8) continue
+      if (r2 > 7) continue
       const level = p.z * grade - sunk
-      h += (level - 0.052 + 0.060 * min(1.7, r2) + 0.008 * noise(x * 11, z * 11, seed + 12) - h) * (1 - smooth(1.7, 3.8, r2)) * smooth(0.58, 0.68, d)
+      // On the lower side of the slope a hollow needs a bank. Let it run out
+      // gently, or it stands on the lane like a cut-off block.
+      h += (level - 0.052 + 0.060 * min(1.5, r2) + 0.008 * noise(x * 11, z * 11, seed + 12) - h) * (1 - smooth(1.7, 7, r2)) * smooth(0.58, 0.74, d)
     }
     return h
   }
@@ -301,13 +303,15 @@ export function makeLane(ground, seed, grade, { lane, materials, sod, lean: spar
       const body = smooth(0.52, 0.3, u) * (0.6 + 0.4 * smooth(0, 0.2, u))
       const lump = 0.9 + 0.9 * noise(x * 7, roll + 3, seed + 61) + 0.9 * noise(x * 21, roll * 2.6 + v * 2.4, seed + 62) + 0.5 * noise(x * 46, roll * 5 + v * 5, seed + 66)
       const high = max(0.003, 0.042 * body * lump), r = u < cask.half ? bulge(u) : 0.3, drop = axle - high
-      const touch = r > drop ? sqrt(r * r - drop * drop) : 0.03, deep = (0.085 + 0.05 * body + 0.03 * noise(x * 11, roll * 1.7, seed + 65)) * v
+      const touch = r > drop ? sqrt(r * r - drop * drop) : 0.03, deep = (0.085 + 0.05 * body + 0.05 * noise(x * 5, roll * 1.3, seed + 65)) * v
       const z = s.z - touch + 0.022 - deep, fall = (1 - v) ** 1.15 * (1 + 0.5 * sin(v * PI))
       const y = high * fall + 0.02 * v * (1 - v) * noise(x * 42, v * 7 + roll * 3, seed + 63) - 0.010 * v
       const px = x + s.side, pz = z + x * s.drift
       p.setXYZ(k, px, ground.surfaceAt(px, pz, sample).undisturbed + y, pz)
       const t = 0.85 + 0.9 * noise(x * 23, v * 4 + roll * 3, seed + 64) + 0.25 * (1 - v)
-      color.setXYZ(k, 0.088 * t, 0.060 * t, 0.037 * t); uv.setXY(k, x / 0.5, z / 0.5)
+      // Towards its foot the roll takes the colour of the drier ground.
+      const dry = 1 + 0.75 * smooth(0.45, 1, v)
+      color.setXYZ(k, 0.088 * t * dry, 0.060 * t * dry, 0.037 * t * dry); uv.setXY(k, x / 0.5, z / 0.5)
     }
     heap.geometry.computeVertexNormals(); touch(heap)
     for (const k of [0, 1, 2]) sets.get('clod' + k).count = 0

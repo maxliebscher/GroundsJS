@@ -252,7 +252,9 @@ void main() {
     earth *= 1. - .5 * near * (1. - smoothstep(.16, .42, .6 * grit.a + .4 * grains2.a)) * (1. - .6 * damp);
     float crisp = smoothstep(.42, .66, .6 * grains1.a + .4 * grains2.a) * (1. - .85 * damp);
     earth = mix(earth, vec3(.235, .168, .108) * (.8 + .5 * dust.a), (.28 + .5 * crumb) * crisp);
-    colour = earth * (skyColour * sky + sunlight * ndl * light) * ao;
+    // A bank turned away from the sun still sees the lit ground before it.
+    vec3 bounce = sunlight * .11 * smoothstep(.02, .5, 1. - n.y);
+    colour = earth * (skyColour * sky + bounce + sunlight * ndl * light) * ao;
     rough = .92 - .40 * damp;
     vec3 halfway = groundHalf(groundSun + eye);
     vec3 dull = mix(n, level, .55);
