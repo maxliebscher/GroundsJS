@@ -15,10 +15,10 @@ export const wheelbase = { rear: { radius: 0.52, z: -0.95 }, front: { radius: 0.
 export const skid = { offset: 0.38, width: 0.11, back: -0.95, flat: 0.66, tip: 0.94 }
 export const tyre = { radius: 32 / 49.5, width: 0.3, offset: 0.62 }
 export const pieces = [
-  { id: 'cart', material: 'snow', title: 'Log wagon', hint: 'It rolls down the lane on four thin iron tyres.', speed: 0.95, depth: 0.21, sink: 0.072, grade: 0.095, relief: 0.045, behind: 2.6 },
-  { id: 'barrel', material: 'mud', title: 'Oak barrel', hint: 'Its belly presses a trough, its hoops draw lines.', speed: 1.05, depth: 0.125, sink: 0.046, grade: 0.085, relief: 0.03, behind: 2.9 },
-  { id: 'sledge', material: 'sand', title: 'Stone sledge', hint: 'A rope lets the stone down the dune, turn by turn.', speed: 0.55, depth: 0.15, sink: 0.05, grade: 0.33, relief: 0.02, start: 3.3, run: 4.9, behind: 2.8 },
-  { id: 'axle', material: 'wetSand', title: 'Tractor axle', hint: 'Every lug leaves its own bar in the wet sand.', speed: 1.0, depth: 0.082, sink: 0.04, grade: 0.12, relief: 0.03, behind: 3.4 }
+  { id: 'cart', material: 'snow', title: 'Log wagon', hint: 'It rolls down the lane on four thin iron tyres.', invite: 'Click to give it a push, drag to look around.', speed: 0.95, depth: 0.21, sink: 0.072, grade: 0.095, relief: 0.045, behind: 2.6 },
+  { id: 'barrel', material: 'mud', title: 'Oak barrel', hint: 'Its belly presses a trough, its hoops draw lines.', invite: 'Click to give it a push, drag to look around.', speed: 1.05, depth: 0.125, sink: 0.046, grade: 0.085, relief: 0.03, behind: 2.9 },
+  { id: 'sledge', material: 'sand', title: 'Stone sledge', hint: 'A rope lets the stone down the dune, turn by turn.', invite: 'Click to pay out more rope, drag to look around.', speed: 0.55, depth: 0.15, sink: 0.05, grade: 0.33, relief: 0.02, start: 3.3, run: 4.9, behind: 2.8 },
+  { id: 'axle', material: 'wetSand', title: 'Tractor axle', hint: 'Every lug leaves its own bar in the wet sand.', invite: 'Click to give it a push, drag to look around.', speed: 1.0, depth: 0.082, sink: 0.04, grade: 0.12, relief: 0.03, behind: 3.4 }
 ]
 export function fieldOptions(piece, seed = 815, quality = 'high') {
   const { material, depth, grade, relief } = piece
@@ -40,7 +40,7 @@ export function makeTracks(ground, load) {
   const contacts = piece === 'sledge' ? [-offset, offset].map(x => ({ x, z: 0, position: new Vector3(), travel: 0 }))
     : rows.flatMap((row, i) => [-offset, offset].map(x => ({ x, z: row.z, radius: row.radius, row: i, position: new Vector3(), travel: 0, sink })))
   const s = { piece, contacts, origin: new Vector3(), forward: new Vector3(0, 0, -1), right: new Vector3(1, 0, 0),
-    heading: 0, pitch: lean, roll: 0, x: 0, z: 0, speed: 0, time: 0, distance: 0, sink, done: false }
+    heading: 0, pitch: lean, roll: 0, x: 0, z: 0, speed: 0, push: 0, time: 0, distance: 0, sink, done: false }
   const sample = { normal: [0, 1, 0] }, v = new Vector3(), end = new Vector3()
   const rest = (x, z) => ground.surfaceAt(x, z, sample).undisturbed
   const last = new Map()
@@ -171,7 +171,7 @@ export function makeTracks(ground, load) {
     root.updateMatrixWorld(true)
   }
   function reset(mode, history = true) {
-    ground.clear(); last.clear(); s.time = 0; s.done = false; s.speed = spec.run ? 0 : spec.speed
+    ground.clear(); last.clear(); s.time = 0; s.done = false; s.push = 0; s.speed = spec.run ? 0 : spec.speed
     for (const c of contacts) { c.travel = 0; c.sink = sink }
     if (load.station) {
       // Stand the windlass on the crest line, leaning with the dune.
@@ -188,13 +188,17 @@ export function makeTracks(ground, load) {
   function tick() {
     s.time += 1 / 60
     ground.step()
+    // A shove wears off within a few seconds.
+    s.push = s.push > 0.002 ? s.push * exp(-1 / 75) : 0
     if (spec.run) {
       // The brake opens gently and closes before the end of the run.
-      const left = spec.start + spec.run - s.distance, want = min(spec.speed, sqrt(max(0, left) * 0.5))
+      const left = spec.start + spec.run - s.distance, want = min(spec.speed + s.push, sqrt(max(0, left) * 0.5))
       s.speed += (want - s.speed) * (1 - exp(-1 / 20))
       if (left < 0.004) { s.speed = 0; s.done = true; return }
-    }
+    } else s.speed += (spec.speed + s.push - s.speed) * (1 - exp(-1 / 7))
     pose(s.distance + s.speed / 60, false)
   }
-  return { state: s, reset, tick, change: reset }
+  /** Shove a rolling load, or release the brake of the windlass. */
+  function push() { s.push = min(1.7, s.push + 1.1) }
+  return { state: s, reset, tick, push, change: reset }
 }

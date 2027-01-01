@@ -32,7 +32,7 @@ ground.dispose()
 
 Open the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/) or run `npm run dev` in a checkout with dependencies installed and open `/examples/reactive/` locally.
 
-The tour starts in motion. Choose a piece, swipe, or use the left and right arrows to take over. The last three buttons switch to a closer view, change the light and pause or resume. Each piece keeps its tracks when you leave it. All four move by their own weight.
+The tour starts in motion. Choose a piece, use the left and right arrows or swipe on the bar to take over. Click the picture to push the load or pay out more rope. Drag to look around. Space or the last button pauses. The last three buttons switch to a closer view, change the light and pause or resume. Each piece keeps its tracks when you leave it. All four move by their own weight.
 
 - A wagon with spruce logs rolls down a snowy lane. Front and rear wheels share two ruts, as wide as the iron tyres.
 - An oak barrel rolls down a wet farm track. Its belly presses a curved trough, the hoops draw lines in it and a low roll of mud builds up ahead. Older ruts beside it hold puddles.

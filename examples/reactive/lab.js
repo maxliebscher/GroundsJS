@@ -68,6 +68,8 @@ function resize() {
   rig.resize(w, h); draw()
 }
 function pause(value) {
+  // Do not freeze on the dark picture between two runs of the sledge.
+  if (value && fading) { restart(); draw() }
   paused = value
   const label = paused ? 'Resume' : 'Pause'
   $('pause').title = label; $('pause').setAttribute('aria-label', label)
@@ -86,14 +88,28 @@ async function show(i) {
   index = wanted = (i + pieces.length) % pieces.length
   const spec = pieces[index]
   document.documentElement.dataset.ground = spec.material
-  $('title').textContent = spec.title; $('hint').textContent = spec.hint
+  $('title').textContent = spec.title; caption()
   for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.piece === spec.id))
   const shot = ready.get(index) ?? await prepare(index)
   // A later choice may have overtaken the download.
   if (wanted !== pieces.indexOf(spec) || !shot) return
-  current = shot; age = debt = 0
+  current = shot; age = debt = 0; rig.home()
   if (shot.sim.state.done) restart()
   pause(false); light(evening); view(query.get('view') ?? 'follow')
+}
+// The first visit says once what the hand can do.
+let inviting = false
+function caption() { $('hint').textContent = pieces[index][inviting ? 'invite' : 'hint'] }
+function settle() {
+  auto = false
+  if (inviting) { inviting = false; caption() }
+}
+/** Click on the picture: the load reacts, a finished run starts again. */
+function react() {
+  if (!current) return
+  if (paused) pause(false)
+  if (current.sim.state.done) restart()
+  else current.sim.push()
 }
 const open = name => show(pick(name))
 function restart() { rest = fading = 0; canvas.style.opacity = ''; current.sim.reset(current.spec.id, !query.has('fresh')) }
@@ -111,12 +127,14 @@ function step() {
 }
 function frame(now) {
   if (disposed || lost) return
-  if (!paused && !document.hidden && current) {
-    debt += Math.min(6, (now - (last ?? now)) * 0.06)
-    if (debt >= 1) {
-      while (debt >= 1) { debt--; step() }
-      draw()
+  if (!document.hidden && current) {
+    const passed = Math.min(100, Math.max(0, now - (last ?? now)))
+    let fresh = rig.glide(passed / 1000, hand !== null)
+    if (!paused) {
+      debt += passed * 0.06
+      while (debt >= 1) { debt--; step(); fresh = true }
     }
+    if (fresh) draw()
   }
   last = now; request = requestAnimationFrame(frame)
 }
@@ -144,9 +162,18 @@ function dispose() {
   cache.clear(); ready.clear(); disposeAssets(); renderer.dispose()
 }
 
+let hand = null
 resize(); await show(opening)
-listen(document, 'pointerdown', () => { auto = false })
-listen(document, 'click', () => { auto = false })
+if (!still) {
+  try { inviting = !localStorage.getItem('tracks-hint'); localStorage.setItem('tracks-hint', '1') } catch { inviting = true }
+  if (inviting) { caption(); setTimeout(() => { inviting = false; if (!disposed) caption() }, 7000) }
+}
+listen(document, 'pointerdown', settle)
+listen(document, 'click', e => {
+  settle()
+  // After a click with the mouse the space key belongs to the pause again.
+  if (e.detail) e.target.closest('button')?.blur()
+})
 listen($('prev'), 'click', () => show(index - 1))
 listen($('next'), 'click', () => show(index + 1))
 listen($('pause'), 'click', () => pause(!paused))
@@ -155,16 +182,44 @@ listen($('light'), 'click', () => { light(!evening); draw() })
 for (const button of buttons) listen(button, 'click', () => open(button.dataset.piece))
 listen(window, 'keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-  e.preventDefault(); auto = false; show(index + (e.key === 'ArrowRight' ? 1 : -1))
+  const turn = { ArrowLeft: -1, ArrowRight: 1 }[e.key], onButton = e.target.closest?.('button')
+  if (!turn && (onButton || (e.key !== ' ' && e.key !== 'Enter'))) return
+  e.preventDefault(); settle()
+  if (turn) show(index + turn)
+  else if (e.key === ' ') pause(!paused)
+  else react()
 })
-let swipe
+listen(document, 'visibilitychange', () => { last = undefined })
+// The picture belongs to the load: drag to look around, click to push.
+const letGo = () => { hand = null; canvas.classList.remove('held') }
 listen(canvas, 'pointerdown', e => {
-  if (!e.isPrimary) return
-  canvas.setPointerCapture(e.pointerId); swipe = e
+  if (!e.isPrimary) return letGo()
+  if (e.button) return
+  canvas.setPointerCapture(e.pointerId)
+  hand = { id: e.pointerId, x: e.clientX, y: e.clientY, far: false, slop: e.pointerType === 'mouse' ? 4 : 10 }
 })
-listen(canvas, 'pointercancel', () => { swipe = null })
+listen(canvas, 'pointermove', e => {
+  if (hand?.id !== e.pointerId) return
+  const dx = e.clientX - hand.x, dy = e.clientY - hand.y
+  if (!hand.far && Math.hypot(dx, dy) < hand.slop) return
+  const scale = 2.4 / Math.max(480, canvas.clientWidth * 0.7)
+  hand.far = true; hand.x = e.clientX; hand.y = e.clientY
+  canvas.classList.add('held'); rig.look(dx * scale, dy * scale)
+})
+listen(canvas, 'pointercancel', letGo)
+listen(canvas, 'lostpointercapture', letGo)
 listen(canvas, 'pointerup', e => {
+  if (hand?.id !== e.pointerId) return
+  const click = !hand.far
+  letGo()
+  if (click) react()
+})
+// On touch the bar takes a swipe to the next piece.
+const bar = document.querySelector('footer')
+let swipe = null
+listen(bar, 'pointerdown', e => { swipe = e.isPrimary && e.pointerType !== 'mouse' ? e : null })
+listen(bar, 'pointercancel', () => { swipe = null })
+listen(bar, 'pointerup', e => {
   if (swipe?.pointerId !== e.pointerId) return
   const dx = e.clientX - swipe.clientX, dy = e.clientY - swipe.clientY
   swipe = null
@@ -180,10 +235,10 @@ listen(canvas, 'webglcontextrestored', () => {
   lost = false; renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap
   draw(); if (!still) request = requestAnimationFrame(frame)
 })
-window.lab = { renderer, camera, advance, open, view, draw, dispose,
+window.lab = { renderer, camera, rig, advance, open, view, draw, dispose,
   light(value) { light(value); draw() },
   heights(width, samples) { return nodes ? { supported: false } : compareHeights(renderer, current.scene, current.ground, width, samples) },
-  get scene() { return current.scene }, get ground() { return current.ground }, get state() { return current.sim.state }
+  get scene() { return current.scene }, get ground() { return current.ground }, get state() { return current.sim.state }, get paused() { return paused }
 }
 if (!still) request = requestAnimationFrame(frame)
 // Build the other shots while the first one plays. Upload everything in a

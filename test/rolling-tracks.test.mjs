@@ -9,6 +9,7 @@ import { createDeformation } from '../src/reactive/index.js'
 import { unpack } from '../examples/reactive/pack.js'
 import { makeLoad, models } from '../examples/reactive/workshop.js'
 import { bulge, cask, makeTracks, fieldOptions, pieces, skid, tyre, wheelbase } from '../examples/reactive/tracks.js'
+import { chaseCamera } from '../examples/reactive/camera.js'
 import { hollows, laneHeight } from '../examples/reactive/lane.js'
 import { makeSimulation } from './simulation.js'
 import { makeVehicle } from './vehicle.js'
@@ -208,4 +209,39 @@ test('truck tread reaches the track and turns by the distance each axle end trav
   assert(worst < 0.005, `tyre height error ${worst} m`)
   assert(slip < 0.0001, `slip ${slip} m`)
   ground.dispose()
+})
+
+test('a push speeds every load up, wears off and keeps its track joined', () => {
+  for (const spec of pieces) {
+    const { ground, sim, s } = start(spec)
+    for (let i = 0; i < 60; i++) sim.tick()
+    const calm = s.speed
+    for (let i = 0; i < 5; i++) sim.push()
+    let top = 0, step = 0
+    for (let i = 0; i < 60; i++) { const z = s.z; sim.tick(); top = Math.max(top, s.speed); step = Math.max(step, z - s.z) }
+    assert(top > calm + 0.3 && top < 2.9, spec.id + ' top ' + top)
+    assert(step < 0.05)
+    const x = { cart: wheelbase.offset, barrel: 0, sledge: skid.offset, axle: tyre.offset }[spec.id]
+    for (let k = 0; k < 12; k++) assert(ground.surfaceAt(x, s.z + 0.15 + k * 0.05).sinkDepth > 0.01, spec.id + ' gap ' + k)
+    if (!spec.run) { for (let i = 0; i < 500; i++) sim.tick(); assert(Math.abs(s.speed - spec.speed) < 0.01) }
+    ground.dispose()
+  }
+})
+
+test('looking around stays above the ground, in bounds, and returns by itself', () => {
+  for (const spec of pieces) {
+    const { ground, s } = start(spec), rig = chaseCamera(), p = rig.camera.position
+    rig.resize(1920, 1080); rig.update(s, ground)
+    const home = p.clone()
+    for (const [a, b] of [[9, 9], [9, -9], [-9, 9], [-9, -9]]) {
+      rig.look(a, b)
+      for (let i = 0; i < 60; i++) { rig.glide(1 / 60, true); rig.update(s, ground); assert(p.y > ground.surfaceAt(p.x, p.z).undisturbed + 0.2) }
+      assert(p.distanceTo(home) > 0.3)
+    }
+    let ticks = 0
+    while (rig.glide(1 / 60, false) || ticks < 200) assert(ticks++ < 900)
+    rig.update(s, ground)
+    assert(p.distanceTo(home) < 1e-6)
+    ground.dispose()
+  }
 })
