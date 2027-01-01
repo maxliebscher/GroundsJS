@@ -3,12 +3,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // Plants for the middle and far distance: needle pictures that keep their
 // density when they shrink, and tufts that share the colour of the meadow.
-import { BufferAttribute, BufferGeometry, Color, DataTexture, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Quaternion, Vector3 } from 'three'
+import { BufferAttribute, BufferGeometry, Color, CustomBlending, DataTexture, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, OneFactor, Quaternion, Vector3, ZeroFactor } from 'three'
 import { grain, noise, smooth } from '../../src/reactive/terrain.js'
 
 const { PI, ceil, cos, floor, sin } = Math
 /** Alpha at which a spray of needles is cut out. */
 export const spray = { cut: 0.45 }
+/**
+ * Cut a material out along its picture with soft edges. The alpha of a pixel
+ * only says how much of it is covered. Keep it out of the frame, because the
+ * final pass would darken every edge by it.
+ */
+export function cutOut(material) {
+  material.alphaTest = spray.cut; material.alphaToCoverage = true
+  material.blending = CustomBlending
+  material.blendSrc = OneFactor; material.blendDst = ZeroFactor
+  material.blendSrcAlpha = ZeroFactor; material.blendDstAlpha = OneFactor
+  return material
+}
 
 /**
  * Halve RGBA pixels again and again. Every level scales its alpha until as
@@ -97,8 +109,8 @@ function geometry(parts, index) {
   return g
 }
 
-/** A solid spruce for the distance: ragged skirts of boughs around a dark core. */
-export function farSpruce(high, seed, snow) {
+/** A solid spruce of ragged skirts, to stand inside the needles of a far tree. */
+export function spruceCore(high, seed, snow) {
   const p = [], c = [], index = [], tiers = 24, boughs = 13
   const dark = snow ? [0.2, 0.25, 0.3] : [0.016, 0.027, 0.015], light = snow ? [0.74, 0.79, 0.86] : [0.05, 0.078, 0.036]
   const put = (x, y, z, k) => { p.push(x, y, z); for (let i = 0; i < 3; i++) c.push(dark[i] + (light[i] - dark[i]) * k); return p.length / 3 - 1 }
@@ -171,7 +183,7 @@ export function makeSward({ seed, lean, material, border, floor: bed, hue }) {
   const group = new Group(), matrix = new Matrix4(), at = new Vector3(), q = new Quaternion(), size = new Vector3(), up = new Vector3(0, 1, 0), tone = new Color()
   const none = new Matrix4().makeScale(0, 0, 0), base = new Color(0.125, 0.134, 0.05), bright = 1.42
   const picture = swardPicture(seed), flat = material.clone()
-  flat.map = picture; flat.alphaTest = spray.cut; flat.alphaToCoverage = true
+  flat.map = picture; cutOut(flat)
   const sets = rings.map((ring, k) => {
     const pace = ring.pace * (lean ? 1.35 : 1), slots = ceil((ring.ahead + ring.behind) / strip) + 1, room = 2 * ceil(strip / pace + 1) * ceil((ring.to - ring.from + 0.8) / pace)
     const mesh = new InstancedMesh(ring.blades ? tuft(ring.blades, seed + k, ring.wide, ring.thick) : cards(), ring.blades ? material : flat, slots * room)

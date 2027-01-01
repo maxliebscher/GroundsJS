@@ -20,7 +20,6 @@ document.documentElement.classList.toggle('clean', query.has('clean'))
 const pick = name => Math.max(0, pieces.findIndex(p => p.material === name || p.id === (name === 'drive' ? 'axle' : name)))
 const opening = pick(query.get('mode') ?? query.get('ground')), first = loadPiece(pieces[opening].id, pieces[opening].material)
 first.catch(() => {})
-// An opaque canvas. Otherwise the thin edges of needles let the page shine through.
 const options = { canvas, alpha: false, antialias: true, powerPreference: 'high-performance' }
 const nodes = query.get('backend') !== 'webgl' && (navigator.gpu || query.get('backend') === 'webgpu')
 const code = nodes ? import('../../src/nodes/reactive.js') : import('../../src/reactive/index.js')

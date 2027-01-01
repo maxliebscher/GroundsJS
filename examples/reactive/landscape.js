@@ -7,7 +7,7 @@ import {
   Quaternion, RGBAFormat, SphereGeometry, Uint16BufferAttribute, Vector3
 } from 'three'
 import { grain, noise, smooth } from '../../src/reactive/terrain.js'
-import { farSpruce, spray } from './foliage.js'
+import { cutOut, spruceCore } from './foliage.js'
 import { makeHaze, zenithShare } from './haze.js'
 import { makeLane } from './lane.js'
 
@@ -116,17 +116,17 @@ function covered(source) {
 // Instanced spruces and rocks on both sides of the lane. The load runs
 // straight, so the distance to the lane alone picks the detail of a tree
 // and nothing ever changes shape in view.
-function verge(ground, seed, { forest, leaves, materials }) {
+function verge(ground, seed, { forest, leaves, materials, lean }) {
   const { material } = ground, wooded = material === 'snow' || material === 'mud', group = new Group(), sets = new Map()
   const matrix = new Matrix4(), q = new Quaternion(), coord = new Vector3(), scale = new Vector3(), tone = new Color()
-  const foliage = wooded ? new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, map: leaves, alphaTest: spray.cut, alphaToCoverage: true, roughness: 0.9 }) : null
+  const foliage = wooded ? cutOut(new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, map: leaves, roughness: 0.9 })) : null
   if (material === 'mud') foliage.color.setRGB(2.3, 2.2, 1.9)
   const stone = materials.stone.clone()
-  // Needles thinner than a pixel turn into noise. Trees in the distance are
-  // solid skirts of boughs, and the same form fills the middle ones.
+  // Needles thinner than a pixel turn into noise. A dark solid core fills the
+  // trees in the middle distance. Behind them only haze and hills remain.
   const dense = new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.95 })
   if (wooded) for (const [n, high] of [[0, 12.9], [1, 10.9]]) {
-    const mesh = new InstancedMesh(farSpruce(high, seed + n, material === 'snow'), dense, 420)
+    const mesh = new InstancedMesh(spruceCore(high, seed + n, material === 'snow'), dense, 150)
     mesh.castShadow = false; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0
     sets.set('solid' + n, [mesh]); group.add(mesh)
   }
@@ -134,7 +134,7 @@ function verge(ground, seed, { forest, leaves, materials }) {
     if (rig.startsWith('low')) continue
     const geometry = material === 'snow' && mat === 'needles' ? covered(bare) : bare, tree = !rig.startsWith('rock')
     if (tree ? !wooded : material === 'snow') continue
-    const room = { full: 40, mid: 80, rock: 90 }[rig.slice(0, -1)]
+    const room = { full: 40, mid: 150, rock: 90 }[rig.slice(0, -1)]
     const mesh = new InstancedMesh(geometry, mat === 'needles' ? foliage : mat === 'stone' ? stone : materials.bark, room)
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0
     if (!sets.has(rig)) sets.set(rig, [])
@@ -169,8 +169,9 @@ function verge(ground, seed, { forest, leaves, materials }) {
         const kind = d < 0.55 ? 0 : 1
         tone.setScalar(0.75 + 0.4 * b)
         if (side < 12) place('full0', tone)
-        else {
-          if (side < 20) { place('mid' + kind, tone); scale.x *= 0.74; scale.z *= 0.74; scale.y *= 0.95 }
+        else if (side < (lean ? 20 : 27)) {
+          place('mid' + kind, tone)
+          scale.x *= 0.52; scale.z *= 0.52; scale.y *= 0.92
           place('solid' + kind, tone)
         }
       } else if (c > (wooded ? 0.9 : 0.86)) {
