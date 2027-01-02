@@ -266,6 +266,11 @@ void main() {
     float skin = calm * (.72 + .28 * smoothstep(.3, .6, grains1.a));
     colour = mix(colour, above * sky * ao * (.4 + .6 * light), skin * (.03 + .42 * mirror));
     colour += sunlight * light * skin * .32 * pow(max(0., dot(wetFace, halfway)), 190.);
+    // Near a low sun the sky is far brighter than overhead. A wet face that
+    // mirrors this part of the sky shines over a wide area.
+    vec3 seen = 2. * dot(eye, wetFace) * wetFace - eye;
+    float around = pow(max(0., dot(seen, groundSun)), 9.) * (.25 + .75 * light);
+    colour += sunlight * around * (.05 + .30 * mirror) * (.55 * skin + .25 * damp) * ao;
     rough = mix(rough, .24, skin);
     // A saturated bed catches the sky. Blend radiance at the irregular
     // waterline so a steep wall cannot turn into a tilted stripe of chrome.
@@ -280,6 +285,8 @@ void main() {
       vec3 water = silt * (skyColour * .93 + sunlight * max(0., groundSun.y) * filmLight) * (1. + .05 * chip);
       vec3 dome = mix(skyColour * 1.09, sceneActive ? skyColour * vec3(2.3, 1.9, 1.52) : vec3(.65, .76, .9), grazing);
       water += dome * (.03 + .40 * grazing) * (.45 + .32 * sediment + .11 * sky) * (.5 + .5 * shadow);
+      vec3 mirrored = 2. * dot(eye, film) * film - eye;
+      water += sunlight * pow(max(0., dot(mirrored, groundSun)), 9.) * (.05 + .42 * grazing) * (.25 + .75 * shadow);
       water += sunlight * .41 * filmLight * pow(max(0., dot(film, halfway)), 278.);
       colour = mix(colour, water * (.91 + .09 * ao), pool);
       n = normalize(mix(n, film, pool));
