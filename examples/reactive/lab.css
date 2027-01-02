@@ -44,3 +44,11 @@ button:active { transform: translateY(1px) }
 /* Room for two lines on a narrow phone, so the bar keeps its height. */
 @media (max-width: 430px) { .caption p { min-height: 2.5em } }
 @media (max-height: 450px) { footer { padding-block: 6px } h1 { font-size: 20px } p { margin-top: 1px } }
+/* The links sit beside the title on a small screen and after the choices on a wide one. */
+footer .links a[aria-label] { height: 46px; color: var(--quiet) }
+@media (max-width: 880px) {
+  footer { grid-template-columns: auto auto minmax(0,1fr) auto }
+  nav { grid-row: 2 }
+  footer .links { order: 0; gap: 0; grid-row: 1; grid-column: 4 }
+  footer .links a[aria-label] { width: 34px; height: 40px }
+}

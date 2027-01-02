@@ -38,7 +38,8 @@
 .adjust span { width: 4ch; text-align: right; color: var(--accent); font-variant-numeric: tabular-nums }
 @media (max-width: 860px) {
   .settings { justify-content: space-between; gap: 5px; width: min(430px, 100%) }
-  .adjust { flex-basis: 100%; border-top: 1px solid var(--hair); padding-top: 4px }
+  .settings .links { order: 0 }
+  .adjust { order: 1; flex-basis: 100%; border-top: 1px solid var(--hair); padding-top: 4px }
   .adjust label { flex: 1; padding-inline: 5px; gap: 5px; font-size: 13px }
   .adjust input { width: 0; flex: 1 }
 }
