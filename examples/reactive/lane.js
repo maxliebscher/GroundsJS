@@ -122,7 +122,7 @@ const spread = [-0.16, -0.07, 0, 0.07, 0.15, 0.26, 0.42, 0.65, 1, 1.5, 2.2, 3, 4
 export function makeLane(ground, seed, grade, { lane, materials, sod, lean: sparse }) {
   const group = new Group(), sets = new Map()
   const matrix = new Matrix4(), q = new Quaternion(), tip = new Quaternion(), at = new Vector3(), size = new Vector3(), up = new Vector3(0, 1, 0), lean = new Vector3(), tone = new Color()
-  const plants = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), fallen = new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.62 })
+  const plants = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), fallen = new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.4 })
   const loose = materials.mud.clone(), stone = materials.stone.clone(), pool = new MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.04, metalness: 0, depthWrite: false })
   stone.roughness = 0.8; loose.color.setRGB(1.12, 0.95, 0.74)
   pool.polygonOffset = true; pool.polygonOffsetFactor = -1; pool.polygonOffsetUnits = -1
