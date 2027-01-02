@@ -86,6 +86,8 @@ export function demoServer() {
       return res.writeHead(403).end()
     if (req.method !== 'GET' && req.method !== 'HEAD')
       return res.writeHead(405, { Allow: 'GET, HEAD' }).end()
+    // The built site shows the launch page at its root.
+    if (/^\/(index\.html)?([?#]|$)/.test(req.url)) return res.writeHead(302, { Location: '/examples/launch.html' }).end()
     try {
       const file = await publicFile(req.url)
       if (!file) return res.writeHead(404).end()

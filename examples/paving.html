@@ -6,6 +6,7 @@
 <title>GroundsJS · Laid and poured</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1b24'/%3E%3Cpath fill='%23ffd387' d='M3 11 16 4l13 7-13 7z'/%3E%3Cpath fill='none' stroke='%23ffd387' stroke-width='2' d='m3 16 13 7 13-7M3 21l13 7 13-7'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./controls.css">
+<link rel="stylesheet" href="./links.css">
 <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
 <link rel="modulepreload" href="./paving-views.js">
 <link rel="modulepreload" href="../src/surfaces.js">
@@ -18,6 +19,10 @@
 <body>
 <nav class="bar" aria-label="Paving">
   <a class="back" href="./library.html#demos">Demos</a>
+  <div class="links">
+    <a href="../index.html" aria-label="Start page" title="Start page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8M6 9v11h12V9M10 20v-6h4v6"/></svg></a>
+    <a href="https://github.com/maxliebscher/GroundsJS" target="_blank" rel="noopener" aria-label="Source code on GitHub" title="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"/></svg></a>
+  </div>
 </nav>
 <script type="module">
   import(new URLSearchParams(location.search).has('street') ? './paving.js' : './paving-views.js')

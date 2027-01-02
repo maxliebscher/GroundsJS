@@ -1,0 +1,11 @@
+/* GroundsJS, https://github.com/maxliebscher/GroundsJS
+ * SPDX-FileCopyrightText: 2026 Max Liebscher
+ * SPDX-License-Identifier: Apache-2.0
+ * Start page and source code, in this order at the end of every control bar. */
+.links { display: flex; flex: none; align-items: center; gap: 2px; order: 9 }
+.links a[aria-label] { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 36px; height: 36px; min-height: 0; padding: 0;
+  border: 0; border-radius: 8px; background: none; color: inherit; opacity: .78; transition: opacity .15s, background-color .15s }
+.links a[aria-label]:hover { opacity: 1; background: #8883 }
+.links a[aria-label]:focus-visible { opacity: 1; outline: 2px solid currentColor; outline-offset: -2px }
+.links svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+@media (max-width: 720px) { .links { margin-left: auto } }

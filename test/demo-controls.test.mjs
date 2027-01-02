@@ -18,6 +18,19 @@ test('each example supplies its own inline icon, including nested pages', () => 
   }
 })
 
+test('every demo page ends its bar with the start page and the source code', () => {
+  const source = 'href="https://github.com/maxliebscher/GroundsJS" target="_blank" rel="noopener" aria-label="Source code on GitHub"'
+  for (const name of readdirSync(root, { recursive: true }).map(f => f.replaceAll('\\', '/')).filter(f => f.endsWith('.html'))) {
+    const html = read(name)
+    if (name === 'launch.html') { assert.ok(html.includes(source), name); continue }
+    const links = html.match(/<div class="links">[\s\S]*?<\/div>/)?.[0] ?? ''
+    const up = '../'.repeat(name.split('/').length)
+    assert.ok(links.includes(`href="${up}index.html" aria-label="Start page"`), name)
+    assert.ok(links.indexOf(source) > links.indexOf('Start page'), name)
+    assert.ok(html.includes(`href="${up.slice(3) || './'}links.css"`), name)
+  }
+})
+
 test('both ground-depth sheets work without a loose-stone batch at low quality', () => {
   for (const [layer, north] of [['rammedEarth', true], ['tilth', false]]) {
     const ground = createSurfaces({ quality: 'low', size: [2, 2], layers: [layer] })

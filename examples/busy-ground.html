@@ -14,6 +14,7 @@
   canvas { width:100%; display:block; margin:1.4rem 0 .6rem }
   output { color:#b9c9b9; font-variant-numeric:tabular-nums }
 </style>
+<link rel="stylesheet" href="./links.css">
 <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js"}}</script>
 <header>
 <h1 data-busy>Busy ground</h1>
@@ -22,6 +23,10 @@
 <label>Conditions<select id="round"></select></label>
 <label>Height<select id="height"><option value="1.7">1.7 m</option><option value="25" selected>25 m</option></select></label>
 </form>
+  <div class="links">
+    <a href="../index.html" aria-label="Start page" title="Start page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8M6 9v11h12V9M10 20v-6h4v6"/></svg></a>
+    <a href="https://github.com/maxliebscher/GroundsJS" target="_blank" rel="noopener" aria-label="Source code on GitHub" title="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"/></svg></a>
+  </div>
 </header>
 <canvas></canvas>
 <output>Building ground…</output>
