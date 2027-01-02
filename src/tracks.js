@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for moulded wheel beds in yielding ground.
 import { hashWord } from './hash.js'
 import { swellNoise as grain } from './surfaces/base.js'
 

@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to include field ways.
 import { tractorTrack, rutPools } from './surfaces/tractor-track.js'
 import { fieldRoad } from './surfaces/field-road.js'
 import { leafMud } from './surfaces/leaf-mud.js'

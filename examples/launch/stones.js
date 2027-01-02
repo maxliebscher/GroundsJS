@@ -9,7 +9,7 @@ import {pebble} from './track.js'
 import {instances} from './relief.js'
 
 // Flight is attached to each piece, not re-seeded when it comes into view.
-// Changed the fallen leaves to lie on the soil even after a short hop.
+// Leaves settle flat on the soil after a hop.
 function looseMaterial(uniforms,leaf){
   const mat=new T.MeshStandardMaterial({roughness:.92,side:T.DoubleSide,vertexColors:leaf})
   mat.customProgramCacheKey=()=>leaf?'pressed-leaf':'skipping-stone'
@@ -46,7 +46,7 @@ export function looseFill(bed,station,name,side,uniforms) {
   const count=leaf?(name==='forestFloor'?67:391):743
   const palette=leaf?[0x67503a,0x694831,0x836142,0x4c402e,0x917143,0x52432b]:
     [0x807566,0x948578,0x655b57,0x574e46,0x6a645c,0x947c61]
-  // Changed the scatter to respond only on the close section of the run.
+  // Only nearby impacts disturb the scatter.
   const contacts=station.frame===null?[]:impacts.filter(e=>e.ground===name&&e.frame>=station.frame&&e.frame<=station.frame+12)
   const mat=looseMaterial(uniforms,leaf)
   for(let j=0;j<3;j++){

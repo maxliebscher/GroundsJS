@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Changed the edit to give the sunrise and the causeway rise the former slide time.
 // Frames and audio cues are zero-based. All distances are in metres.
 export const fps=60, radius=.0335
 // id selects the material program. It is independent of shot order.
@@ -105,8 +104,7 @@ export function runX(f) {
   return railX(f)+.272-.5*pitch*(brake/period)**2
 }
 
-// Changed the final route after the pickup. These are the original contact
-// coordinates in metres, independent of the final lens and lettering.
+// Contact coordinates are in metres, independent of the lens and lettering.
 export const packX=12.759479940839793, packZ=.910609504132232
 // A longer approach leaves the throw and the snow bed in their original
 // coordinates. Keep the 24-frame free flight under normal gravity.

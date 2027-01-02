@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to sample the same tyre bars as the supporting grid.
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter } from 'three'
 import { swellNoise as noise, smooth } from './surfaces/base.js'
 

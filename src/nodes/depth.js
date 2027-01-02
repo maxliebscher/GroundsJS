@@ -44,8 +44,11 @@ export function createGroundDepth(ground, options) {
   const casters = new Map()
   const api = attachDepth(ground, options, sourceOf, (source, caster) => {
     const material = nodeMaterial(source)
-    if (caster && !casters.has(caster)) casters.set(caster, casterPosition(caster))
-    material.castShadowPositionNode = casters.get(caster) ?? ownerOf(material).caster
+    const owner = ownerOf(material)
+    // Litter shares the depth override but has no per-instance moss ranks.
+    const key = owner.shoots ?? caster
+    if (caster && !casters.has(key)) casters.set(key, casterPosition(caster, owner.shoots))
+    material.castShadowPositionNode = caster ? casters.get(key) : owner.caster
     refresh(material)
   }, prepareGeometry)
 

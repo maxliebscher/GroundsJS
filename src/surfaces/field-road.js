@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified for a broken corner, tyre-borne silt and mottled, matte cement.
 import { createGrounds } from '../height.js'
 import { tyreProfile } from '../tracks.js'
 import { transition } from '../transition.js'

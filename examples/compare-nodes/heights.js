@@ -1,7 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to expose required probes and locate height tolerance violations.
 // Use the surface lab's 128 × 128 sampling lattice and 0.1 mm tolerance.
 // One shader description supplies the reference and the TSL depth probe.
 import { FloatType, Mesh, NearestFilter, PlaneGeometry, ShaderMaterial, WebGLRenderTarget } from 'three'

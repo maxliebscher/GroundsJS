@@ -95,7 +95,7 @@ function check(renderer) {
 // shadow nodes cache by camera and frame ID even if the camera moved.
 // r188 exposes updateFrame. Mirror Animation.update on r185–187 only
 // inside this dedicated benchmark renderer.
-function frameClock(renderer) {
+export function frameClock(renderer) {
   if (!renderer.isWebGPURenderer) return null
   if (renderer.updateFrame) {
     renderer.frameAutoUpdate = false

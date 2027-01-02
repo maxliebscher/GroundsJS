@@ -32,8 +32,7 @@ function snowHeight(x,z) {
   const cover=ease(.443,.558,h)
   const bank=.18*ease(.83,2.4,Math.abs(z)+.54*noise(x,z,375))
   const floor=.126*(h-.294)+.009*(noise(17*x,17*z,148)-.5)
-  // Changed the thaw to start with a continuous cap. Its thin patches
-  // open first as the surface drops to the fixed water level.
+  // Thin patches of snow open first as the surface drops to the fixed water level.
   return Math.max(.002,.056+1.28*floor)+bank+cover*(.019+.013*noise(4*x,4*z,71))
 }
 export const thawGround=createGrounds({height:snowHeight})
@@ -60,8 +59,7 @@ export function sedge(blades=8,segments=8) {
   geo.computeVertexNormals()
   return geo
 }
-// Changed the thaw to uncover a flattened meadow. A few tufts are still
-// standing at the verge. The thinner blades lie in loosely aligned swathes.
+// Most blades lie in loosely aligned swathes. A few tufts stand at the verge.
 function thatch(){
   const pos=[],colour=[],index=[]
   const pads=impacts.filter(e=>shotAt(e.frame).name==='thaw')

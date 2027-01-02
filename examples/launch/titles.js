@@ -4,7 +4,7 @@
 import * as T from 'three'
 import {ease,fps,packBeats,roadCount} from '../../tools/story.mjs'
 
-// Changed all film type to one bundled variable face. Never capture fallback type.
+// Wait for the bundled font to avoid capturing fallback text.
 const family='Inter Tight'
 export const letterSpacing=-.02
 const em=512

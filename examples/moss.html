@@ -2,25 +2,37 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Updated GroundsJS demo navigation and controls. -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1b24'/%3E%3Cpath fill='%23ffd387' d='M3 11 16 4l13 7-13 7z'/%3E%3Cpath fill='none' stroke='%23ffd387' stroke-width='2' d='m3 16 13 7 13-7M3 21l13 7 13-7'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./controls.css">
 <title>GroundsJS · Moss</title>
 <link rel="modulepreload" href="../vendor/three/build/three.module.js">
 <link rel="modulepreload" href="../vendor/three/build/three.core.js">
-<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{
+  "three":"../vendor/three/build/three.module.js",
+  "three/webgpu":"../vendor/three/build/three.webgpu.js",
+  "three/tsl":"../vendor/three/build/three.tsl.js",
+  "three/addons/":"../vendor/three/examples/jsm/",
+  "weedsjs/geometry":"../vendor/weedsjs/src/geometry.js",
+  "weedsjs/trees":"../vendor/weedsjs/src/trees.js",
+  "weedsjs/grove":"../vendor/weedsjs/src/grove.js",
+  "weedsjs/grove-nodes":"../vendor/weedsjs/src/grove-nodes.js",
+  "groundsjs/nodes":"../src/nodes/index.js"
+}}</script>
 <nav class="bar" aria-label="Moss">
   <a class="back" href="./library.html#demos">Demos</a>
   <select aria-label="Habitat" id="site"></select>
   <select aria-label="View" id="view"></select>
   <select aria-label="Quality" id="quality"></select>
+  <label id="water" hidden>Wetness <input id="wet" type="range" min="0" max="1" step=".01" value=".78">
+    <output id="amount" for="wet" style="min-width:4ch">78%</output></label>
+  <output id="engine" role="status" hidden></output>
 </nav>
 <link rel="modulepreload" href="../src/surfaces.js">
 <link rel="modulepreload" href="../src/surfaces/index.js">
 <link rel="modulepreload" href="../src/material.js">
 <script type="module">
 import * as T from 'three'
-import { redrawOnRestore } from './frames.js'
+import { onDemand, redrawOnRestore } from './frames.js'
 import { stepEdges, nose, staircase, cheek } from './moss-steps.js'
 import { fringe, crowns } from './moss-fringe.js'
 import { scree, talus } from './moss-rock.js'
@@ -57,7 +69,84 @@ function select(id, entries) {
   menu.onchange=()=>{params.set(id,menu.value); location.search=params}
   return menu.value
 }
-const site=select('site',habitats)
+const plots = { forestFloor:'Forest floor', treeFoot:'Tree foot', slabs:'Stone joints', wildCobbles:'Cobble gaps' }
+const sites = document.getElementById('site')
+for (const [label, choices] of [['Living moss',plots],['Original studies · WebGL',habitats]]) {
+  const group = document.createElement('optgroup')
+  group.label = label
+  for (const key of Object.keys(choices)) group.append(new Option(plots[key] ?? key[0].toUpperCase()+key.slice(1),key))
+  sites.append(group)
+}
+if (Object.hasOwn(plots,params.get('site')) || Object.hasOwn(habitats,params.get('site'))) sites.value=params.get('site')
+const site = sites.value
+sites.onchange = () => { params.set('site',sites.value); location.search=params }
+
+if (Object.hasOwn(plots,site)) {
+  const engine = document.getElementById('engine')
+  engine.hidden = false
+  engine.textContent = 'Preparing moss…'
+  try {
+    const [{ WebGPURenderer }, api, { mossScene, mossHeights }] = await Promise.all([
+      import('three/webgpu'), import('groundsjs/nodes'), import('./moss-scene.js'),
+    ])
+    const renderer = new WebGPURenderer({ forceWebGL:params.get('backend')==='webgl', alpha:false })
+    await renderer.init()
+    const fallback = renderer.backend.isWebGLBackend
+    const notice = fallback ? 'WebGL 2 fallback · reduced relief and sheen' : 'WebGPU'
+    renderer.onDeviceLost = () => {
+      engine.textContent = 'Restoring graphics…'
+      if (!fallback) { params.set('backend','webgl'); location.search = params }
+    }
+    // The node renderer must recreate the resources of a lost GL device.
+    redrawOnRestore(renderer, () => location.reload())
+    const view = document.getElementById('view'), level = document.getElementById('quality')
+    const wet = document.getElementById('wet'), amount = document.getElementById('amount')
+    const heights = Object.fromEntries(['close','eye','wide','far'].map((key,i) => [key,mossHeights[i]]))
+    for (const [key,m] of Object.entries(heights)) view.add(new Option(m+' m',key))
+    view.value = Object.hasOwn(heights,params.get('view')) ? params.get('view') : 'eye'
+    select('quality',{ high:2,medium:1,low:0 })
+    if (params.has('wet') && Number.isFinite(+params.get('wet'))) wet.value=params.get('wet')
+    const study = mossScene(api,site,level.value)
+    const { scene, camera, ground } = study
+    document.body.append(renderer.domElement)
+    document.getElementById('water').hidden = false
+    const draw = onDemand(() => {
+      if (!innerWidth || !innerHeight) return
+      try {
+        if (renderer.domElement.width !== innerWidth || renderer.domElement.height !== innerHeight)
+          renderer.setSize(innerWidth,innerHeight,false)
+        camera.aspect = innerWidth/innerHeight
+        if (ground.quality !== level.value) ground.setQuality(level.value)
+        study.select({ height: heights[view.value], wet: wet.valueAsNumber })
+        renderer.render(scene,camera)
+        engine.textContent = notice
+      } catch (error) {
+        engine.textContent = 'Moss unavailable · '+error.message
+        console.error(error)
+      }
+    })
+    function preview() {
+      amount.value = Math.round(100*wet.valueAsNumber)+'%'
+      draw()
+    }
+    function change() {
+      for (const control of [view,level,wet]) params.set(control.id,control.value)
+      history.replaceState(null,'','?'+params)
+      preview()
+    }
+    wet.oninput = preview
+    view.onchange = level.onchange = wet.onchange = change
+    addEventListener('resize',draw)
+    addEventListener('pagehide',event => {
+      if (!event.persisted) { study.dispose(); renderer.dispose() }
+    })
+    change()
+  } catch (error) {
+    engine.textContent = 'Moss unavailable · '+error.message
+    console.error(error)
+  }
+} else {
+// Existing studies retain their original scenery, renderer and URLs.
 const [surface,growth]=habitats[site]
 if(site==='rock') registerSurface(schist)
 const angle=select('view',cameras)
@@ -509,4 +598,5 @@ function draw(){
 addEventListener('resize',draw)
 redrawOnRestore(renderer,draw)
 draw()
+}
 </script>

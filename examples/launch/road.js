@@ -19,8 +19,7 @@ import {dies} from './titles.js'
 // Lighter and darker minerals have different diffuse gains under the same sky.
 const pale=new Set(['snow','windCrust','slush','saltPan','oldConcrete','roadSlabs','terrazzo','largeTerrazzo','puddleIce'])
 const dark=new Set(['asphalt','roadAsphalt','forestFloor','lavaRafts','treadPlate','volcanic','brokenAsphalt','slateScree','ironMud'])
-// Changed the planted beds to low cover, with the same muted foliage
-// response for grass, seedlings, moss and plants between the stones.
+// Grass, seedlings, moss and plants between stones share the same low cover.
 const planted=new Set(['forestFloor','forestTrack','roadSlabs','bed','sown','wildCobbles','tilth','volcanic','pavers','slabs'])
 const damp=new Set(['rainPits','cobbles','cartTrack','slush','puddleIce','washedSilt','tramJunction','dryingPool','ironMud'])
 function section(station,side,textures,uniforms) {
@@ -73,7 +72,6 @@ function countBed(uniforms) {
   const lens=new T.PerspectiveCamera(42,16/9,.018,116)
   railView(lens,railX(roadFinish),1)
   lens.updateMatrixWorld()
-  // Changed the cap height for Inter Tight within the same surveyed bed.
   const mask=dies([roadCount.word],1664,400,184)
   const mesh=new T.PlaneGeometry(1,1,832,200)
   const p=mesh.attributes.position, ray=new T.Vector3()
@@ -179,9 +177,8 @@ export function course(uniforms,textures,playing=false) {
   return group
 }
 
-// Changed the rail to match the aerial's three-quarter view. The camera
-// rides the chord while the road bends. Only after the last pair do we
-// climb, dolly back and open the lens, keeping the same orientation.
+// The camera follows a straight chord as the road bends. After the last pair,
+// it rises and pulls back at the same angle as the lens widens.
 const aerial=new T.Vector3(18.84,6.41,12.41)
 const axis=aerial.clone().sub(new T.Vector3(13.42,1.44,0)).normalize()
 function railView(cam,x,pull) {

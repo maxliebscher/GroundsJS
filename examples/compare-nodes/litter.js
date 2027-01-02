@@ -28,7 +28,7 @@ export function litterScene(api, textures, shot, enabled, view) {
   const distance = parseFloat(view), pitch = 42 * Math.PI / 180
   const radius = distance * Math.cos(pitch), rise = distance * Math.sin(pitch)
   const options = {
-    layers: ['forestFloor'], size: [8, 6], quality: 'high', textures,
+    layers: ['forestFloor'], size: [8, 6], quality: 'high', textures, living: { moss: false },
     grounds: api.createGrounds({ seed: 815, height: () => 0 }),
   }
   // Keep the needle mix, terrain, lights and materials fixed in the timed

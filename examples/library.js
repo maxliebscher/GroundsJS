@@ -1,8 +1,6 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
-// Modified to respect the size and mesh pitch of field ways.
-// Added prebuilt thumbnail loading with live-render fallback.
 import { daylight } from './daylight.js'
 import { studies } from './edges.js'
 import { onDemand, redrawOnRestore } from './frames.js'

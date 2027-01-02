@@ -4,8 +4,7 @@
 import {packX,packZ} from '../../tools/story.mjs'
 import {reliefGLSL,posterLight} from './poster.js'
 
-// Changed the crane to travel between two fixed parts of one field. Keep
-// the curved depression visible beyond the pickup in ground coordinates.
+// The crane moves between two fixed parts of one field. Keep the depression in ground coordinates.
 export const winter=/* glsl */`
 const vec2 pickup=vec2(${packX},${packZ});
 float driftNoise(vec2 p){vec2 f=fract(p);return texture2D(grain,(floor(p)+f*f*(3.-2.*f)+.5)/256.).r;}
@@ -24,8 +23,7 @@ vec3 trench(vec2 p){
   float farBank=min(x+4.855-.34*d,.377*d-4.02-x);
   inside=max(inside,min(farBank,min(d-3.,18.7-d)));
   float fade=smoothstep(-1.9,-.6,d)*(1.-smoothstep(14.,21.,d));
-  // Changed the pickup lip to a rounded shoulder. Its width grows with
-  // the footprint of the receding grid, well before it can facet.
+  // Widen the rounded shoulder with the grid footprint to avoid faceting as the camera recedes.
   float reach=max(0.,d);
   float blur=.051+.016*reach;
   float lip=.24*exp(-sq((inside+.044)/(.044+.013*reach)));

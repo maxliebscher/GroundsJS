@@ -18,6 +18,7 @@ const backend = query.get('backend') === 'webgl' ? 'webgl' : 'webgpu'
 const batch = query.has('capture')
 const timing = batch && query.has('performance')
 const living = batch && query.has('living')
+const moss = batch && query.has('moss')
 const form = document.querySelector('form')
 const errors = [], warnings = []
 const frames = ['classic', 'nodes', 'delta'].map(id => {
@@ -56,11 +57,12 @@ async function start() {
     console[level](message, ...args)
   })
   const common = { powerPreference: 'high-performance', alpha: false, antialias: false }
-  const a = new THREE.WebGLRenderer({ ...common, preserveDrawingBuffer: !timing })
+  const a = moss ? null : new THREE.WebGLRenderer({ ...common, preserveDrawingBuffer: !timing })
   const b = new WebGPURenderer({ ...common, forceWebGL: backend === 'webgl' })
-  for (const renderer of [a, b]) {
+  const renderers = a ? [a, b] : [b]
+  for (const renderer of renderers) {
     renderer.setPixelRatio(1)
-    const { width, height } = timing || living ? benchmarkDefaults : settings
+    const { width, height } = timing || living || moss ? benchmarkDefaults : settings
     renderer.setSize(width, height, false)
     if (renderer.domElement.width !== width || renderer.domElement.height !== height)
       throw new Error('Unexpected drawing buffer dimensions')
@@ -73,7 +75,7 @@ async function start() {
   await b.init()
   if (backend === 'webgpu' ? !b.backend.isWebGPUBackend : !b.backend.isWebGLBackend)
     throw new Error('Requested ' + backend + ' was unavailable. Select another backend explicitly.')
-  for (const renderer of [a, b]) {
+  for (const renderer of renderers) {
     if (renderer.backend?.isWebGPUBackend) continue
     const gl = renderer.getContext()
     if (gl.drawingBufferWidth !== renderer.domElement.width || gl.drawingBufferHeight !== renderer.domElement.height)
@@ -84,8 +86,8 @@ async function start() {
     device.lost.then(info => { lost = 'WebGPU device lost. ' + info.message })
     device.addEventListener('uncapturederror', event => errors.push(event.error.message))
   }
-  const hardware = { classic: rendererName(a), nodes: rendererName(b), backend, three: THREE.REVISION }
-  const textures = await grounds.loadTextures()
+  const hardware = { classic: a ? rendererName(a) : '', nodes: rendererName(b), backend, three: THREE.REVISION }
+  const textures = moss ? null : await grounds.loadTextures()
   return { a, b, device, hardware, textures }
 }
 
@@ -238,8 +240,7 @@ function run() {
 form.addEventListener('submit', event => { event.preventDefault(); run() })
 form.addEventListener('change', run)
 async function livingCheck(config) {
-  if (!living || busy) throw new Error('Invalid material comparison session')
-  const { captureLiving, timeLiving } = await import('./living.js')
+  if (!(config.moss ? moss : living) || busy) throw new Error('Invalid material comparison session')
   const { a, b, device, textures } = await (boot ??= start())
   const sides = [{ api: gl, renderer: a }, { api: nodes, renderer: b }]
   errors.length = warnings.length = 0
@@ -248,8 +249,14 @@ async function livingCheck(config) {
     let result
     device?.pushErrorScope('validation')
     try {
-      result = config.timer ? await timeLiving(sides[config.timer === 'classic' ? 0 : 1], textures, config.view, config.litter)
-        : await captureLiving(sides, textures, config)
+      if (config.moss) {
+        const { mossCapture } = await import('./moss.js')
+        await mossCapture(sides[1], config.moss, window.saveMoss)
+      } else {
+        const { captureLiving, timeLiving } = await import('./living.js')
+        result = config.timer ? await timeLiving(sides[config.timer === 'classic' ? 0 : 1], textures, config.view, config.litter)
+          : await captureLiving(sides, textures, config)
+      }
       if (device) await device.queue.onSubmittedWorkDone()
     } finally {
       const error = await device?.popErrorScope()
@@ -261,11 +268,12 @@ async function livingCheck(config) {
 }
 
 if (batch) {
-  status('Ready for capture')
+  status(moss && backend === 'webgl' ? 'WebGL 2 fallback · reduced moss relief' : 'Ready for capture')
   window.groundsComparison = {
     init: async () => (await (boot ??= start())).hardware,
     measure: id => compare(id, true),
     benchmark: timeCase,
     living: livingCheck,
+    moss: selection => livingCheck({ moss: selection }),
   }
 } else run()

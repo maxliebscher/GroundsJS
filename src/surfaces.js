@@ -1,6 +1,8 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Allow an attached study to reserve its visible geometry before allocating shoots and litter.
+// Count active forest litter and skip tiles that cannot fit a complete piece.
 import { snowCrystals } from './surfaces/snow.js'
 import { siteFields } from './surfaces/history.js'
 import { dressLayer } from './surfaces/dressing.js'
@@ -17,9 +19,9 @@ import { gravelContact } from './litter/gravel-contact.js'
 import { Group, Mesh, Vector3 } from 'three'
 import { createBlades } from './blades.js'
 import { createGrounds } from './height.js'
-import { atLayer, createSurfaceMaterial, localSurface, readLayers } from './material.js'
+import { atLayer, createSurfaceMaterial, localSurface, mossLayer, readLayers } from './material.js'
 import { buildMesh, LAWN_HEIGHT } from './mesh.js'
-import { QUALITY, qualitySettings } from './quality.js'
+import { QUALITY, qualitySettings, triangleLimit } from './quality.js'
 import { createClods, createStones } from './scatter.js'
 import { localSun } from './shading.js'
 import { buildWithMaterial } from './ownership.js'
@@ -318,6 +320,7 @@ function buildSurfaces({
       ? buildMesh({ size, centre, cell: 0.1, grounds: field, bedHeight: 0, holeDepth: 0 })
       : null
   owner.local.push(farGeometry)
+  const survey = farGeometry && forest && shade[mossLayer]?.survey?.(deposit,farGeometry,size,centre,rise)
   farGeometry?.computeVertexNormals()
   const main = (x, z) => {
       const w = weights(x, z)
@@ -343,8 +346,10 @@ function buildSurfaces({
           list.length === 1 ? list[0].surface.name : null,
           pocket || forest ? caps : null,
           shadeLeaves && contact,
+          shade[mossLayer],
         )
       : null
+  const coat = scatter?.coat
   owner.local.push(scatter)
   if (scatter) group.add(scatter.group)
   let blades = null,
@@ -454,10 +459,17 @@ function buildSurfaces({
   // across nearby detail, counting a shadow submission for every caster.
   // Each producer restores its full distance-dependent range before this pass.
   const hasTallGrass = has('turf') || (list[0].surface.name === 'lawn' && list[1]?.surface.name === 'rammedEarth')
-  let fixedCost = 0
+  let fixedCost = 0, foliage
   baked?.water?.traverse(m => { fixedCost += m.geometry.attributes.position.count / 3 })
+  function drawCost(m) {
+    const g = m.geometry
+    const count = m.isInstancedMesh ? m.count : g.isInstancedBufferGeometry ? g.instanceCount : 1
+    return Math.min(g.drawRange.count, g.index?.count ?? g.attributes.position.count) / 3 *
+      count * (m.castShadow ? 2 : 1)
+  }
   function budget() {
-    let available = 495000 - fixedCost - (mesh.geometry.index.count / 3) * (mesh.castShadow ? 2 : 1)
+    let available = triangleLimit - fixedCost - (mesh.geometry.index.count / 3) * (mesh.castShadow ? 2 : 1)
+    if (details.reserve) available -= details.reserve()
     if (crystals?.group.visible) {
       const meshes = crystals.group.children
       for (let i = 0; i < meshes.length; i++) available -= meshes[i].count * meshes[i].geometry.attributes.position.count / 3
@@ -468,6 +480,14 @@ function buildSurfaces({
         (dressing.castShadow ? 2 : 1)
     }
     if (stones?.group.visible) stones.group.count = stones.count
+    if (coat && scatter.group.visible) {
+      const reserved = coat.limit(available, level)
+      // Compaction usually leaves enough of the shoot reserve for settled
+      // leaves. Both leaf levels can still be active when shoots fade out.
+      let drawn = 0
+      if (foliage) for (const part of foliage) if (part.visible) drawn += drawCost(part)
+      available -= Math.max(reserved,drawn)
+    }
     // Count once. Revisit the live batches only when over budget. This
     // keeps neither a growing list nor extra properties on visible meshes.
     let used = 0, weighted = 0, factor = 1
@@ -484,6 +504,7 @@ function buildSurfaces({
           const m = child.isMesh ? child : child.children[j]
           if (!m.visible) continue
           const g = m.geometry
+          if (coat && child === scatter.group && m.isInstancedMesh) continue
           const sphere = m.isInstancedMesh ? m.boundingSphere : g.boundingSphere
           const c = sphere.center
           const x = view.x - c.x, y = view.y - c.y, z = view.z - c.z
@@ -492,16 +513,14 @@ function buildSurfaces({
             (pocket && child === stones?.group ? 0.085 : child === blades?.group && hasTallGrass ? 2.45 : 1) /
             (1 + d * d * 0.58)
           if (!pass) {
-            const count = m.isInstancedMesh ? m.count : g.isInstancedBufferGeometry ? g.instanceCount : 1
-            const triangles = Math.min(g.drawRange.count, g.index?.count ?? g.attributes.position.count) / 3 *
-              count * (m.castShadow ? 2 : 1)
+            const triangles = drawCost(m)
             used += triangles
             weighted += priority * triangles
           } else {
             const keep = Math.min(1, factor * priority)
             if (m.isInstancedMesh) m.count = Math.floor(m.count * keep)
             else if (g.isInstancedBufferGeometry) g.instanceCount = Math.floor(g.instanceCount * keep)
-            else setLitterRange(g, g.drawRange.count * keep)
+            else m.visible = setLitterRange(g, g.drawRange.count * keep)
           }
         }
       }
@@ -517,9 +536,14 @@ function buildSurfaces({
     updateLitter?.(view, camera)
     const dx = Math.max(0, Math.abs(view.x - centre[0]) - size[0] / 2)
     const dz = Math.max(0, Math.abs(view.z - centre[1]) - size[1] / 2)
-    const far = dx * dx + dz * dz + (view.y - centreHeight) ** 2 > 121
+    // Leave half a metre between the two woodland thresholds so a small
+    // camera movement at the boundary cannot keep changing the upload.
+    const dy = view.y - centreHeight
+    const far = dx * dx + dz * dz + dy * dy > 121 ||
+      (!!survey && dy > (mesh.geometry === farGeometry ? 8 : 8.5))
     if (farGeometry && (mesh.geometry === nearGeometry || mesh.geometry === farGeometry))
       mesh.geometry = far ? farGeometry : nearGeometry
+    if (survey) survey(mesh.geometry === farGeometry)
     if (crystals && level === 'high') {
       if (dx > .75 || dz > .75) crystals.group.visible = false
       else crystals.update(view, shade.uniforms.gWearAll.value)
@@ -531,7 +555,7 @@ function buildSurfaces({
     if (clods && relief) clods.group.visible = !far && QUALITY[level].stones
     if (clods?.group.visible) clods.update(view)
     blades?.update(camera)
-    scatter?.update(view, Math.min(5, QUALITY[level].blades * 0.5))
+    scatter?.update(view, Math.min(5, QUALITY[level].blades * 0.5), camera, group.matrixWorld)
     budget()
   }
   const centreHeight = top(...centre)
@@ -600,6 +624,10 @@ function buildSurfaces({
       size, centre, contacts, floor: onMesh, catchment: deposit, fields: shade.info, info: caps || contacts.length ? shade.info : null,
       slab: list.length === 1 && list[0].surface.name === 'slabs',
     }, litter)
+    if (forest && coat) {
+      foliage = scatter.group.children.filter(m=>m.isInstancedMesh)
+      for (const level of group.children) if (level.isLOD) foliage.push(...level.children)
+    }
   }
   return result
 }

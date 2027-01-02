@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- GroundsJS, https://github.com/maxliebscher/GroundsJS
+     SPDX-FileCopyrightText: 2026 Max Liebscher
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en" data-bed="beech">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beech floor · GroundsJS</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./soil.css">
+  <script type="importmap">{"imports":{
+    "three":"../vendor/three/build/three.webgpu.js",
+    "three/webgpu":"../vendor/three/build/three.webgpu.js",
+    "three/tsl":"../vendor/three/build/three.tsl.js",
+    "three/addons/":"../vendor/three/examples/jsm/"
+  }}</script>
+  <link rel="modulepreload" href="../vendor/three/build/three.core.js">
+  <link rel="modulepreload" href="../vendor/three/build/three.tsl.js">
+  <link rel="modulepreload" href="../vendor/three/build/three.webgpu.js">
+  <link rel="modulepreload" href="./soil-scene.js">
+</head>
+<body>
+  <canvas aria-label="Beech woodland floor. Drag to orbit, scroll to zoom, double click to hide or restore controls."></canvas>
+  <output id="message" role="status">Preparing the forest floor…</output>
+  <nav aria-label="Photograph" hidden>
+    <a class="bed" href="./meadow.html" title="Open meadow soil">Beech floor <span aria-hidden="true">⇄</span></a>
+    <div role="group" aria-label="Season">
+      <button data-variant="summer">Summer</button><button data-variant="autumn">Autumn</button>
+    </div>
+    <div role="group" aria-label="Camera height">
+      <button data-view="close" title="Close (1)">30 cm</button><button data-view="eye" title="Eye height (2)">Eye</button><button data-view="far" title="Survey (3)">30 m</button>
+    </div>
+    <label>Wetness <input id="wet" type="range" min="0" max="1" step=".01" value="0"></label>
+    <button id="hide" title="Hide controls (H). Press H or double click to restore." aria-label="Hide controls (H)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        <path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="3"/>
+      </svg>
+    </button>
+    <small id="fallback" hidden>WebGL 2</small>
+  </nav>
+  <script type="module" src="./soil-demo.js"></script>
+</body>
+</html>

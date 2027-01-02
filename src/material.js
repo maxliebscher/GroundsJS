@@ -1,6 +1,7 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Share the pine bed with host trees without packing a second root field.
 import { qualitySettings } from './quality.js'
 import { grainTexture } from './snow/habits.js'
 import { siteFields } from './surfaces/history.js'
@@ -17,6 +18,7 @@ import {
   DataUtils,
   FloatType,
   HalfFloatType,
+  LinearMipmapLinearFilter,
   UnsignedByteType,
   MeshStandardMaterial,
   Vector2,
@@ -24,7 +26,8 @@ import {
   Vector4,
 } from 'three'
 import { contactField } from './contacts.js'
-import { FieldTexture, fieldUpload, shaderFields } from './fields.js'
+import { FieldTexture, fieldUpload, packField, shaderFields } from './fields.js'
+import { step } from './prepared.js'
 import { INPUT_GLSL } from './shading.js'
 import { getSurface } from './surfaces/index.js'
 import { noiseTexture } from './textures.js'
@@ -229,6 +232,9 @@ ${
 #ifdef GROWTH
     mossUp=abs(wn.y);
 #endif
+#ifdef NODE_MOSS
+    mossFrame(wn,edge,spot);
+#endif
 #ifdef LIVING_WET
     // At full coverage even an unmarked bed can carry a film.
     float wet=clamp(info.g+gWet*(.94+.13*gState.w)+(spot.g-.5)*.26*smoothstep(0.,.35,gWet),0.,1.)*s.wets;
@@ -319,6 +325,9 @@ ${
       float fill=smoothstep(.025,full,water);
       float startFilm=full+.13-.046*gWear;
       float film=smoothstep(startFilm,startFilm+.225,water)*(1.-s.metal);
+#ifdef NODE_MOSS
+      film=mossFilm(film);
+#endif
       float retreat=gReceding*smoothstep(.0,.11,gWet);
       float rim=(1.-smoothstep(.006,.036,abs(water-startFilm+.056)))*retreat*(1.-pool);
       vec3 second=s.colour*(.29+.70*clamp(s.colour,0.,1.));
@@ -335,11 +344,17 @@ ${
     }
 #else
     float damp = smoothstep(.22, .55, wet), low = clamp(-s.depth/.006, 0., 1.), film = smoothstep(.62, .92, wet + .30*(low - .5)*wet + (spot.r - .5)*.25);
+#ifdef NODE_MOSS
+    film=mossFilm(film);
+#endif
     s.colour *= mix(1., .46, s.pores*damp); s.rough = mix(s.rough, mix(s.rough*.67, .21, film), damp); s.metal *= 1. - .3*film; s.slope *= 1. - .72*film;
 #endif
 #ifdef CAMP_SOIL
     // Broken mud on steep banks has a broader highlight than the still water.
     s.rough=max(s.rough,.26+.11*smoothstep(.08,.58,length(s.slope)+length(wn.xz)));
+#endif
+#ifdef NODE_MOSS
+    mossWetGap(s,wn,wet);
 #endif
     s.colour *= 1. - .30*gI.b*s.wets; s.ao *= 1. - .30*gI.b*s.wets; gAo = s.ao; gLit = s.lit;
     vec3 reliefNormal=vec3(s.slope.x,0.,s.slope.y);
@@ -372,16 +387,19 @@ export function readField(texture, out) {
 }
 
 /** Keep float32 CPU samples. Only the upload uses the field's storage format. */
-export function fieldMap(size, centre, read, step = 0.1, limit = 1024, type = UnsignedByteType) {
-  const W = Math.max(1, Math.min(limit, Math.ceil(size[0] / step))),
-    H = Math.max(1, Math.min(limit, Math.ceil(size[1] / step))),
-    data = new Float32Array(W * H * 4),
+export function fieldMap(size, centre, read, spacing = 0.1, limit = 1024, type = UnsignedByteType) {
+  const W = Math.max(1, Math.min(limit, Math.ceil(size[0] / spacing))),
+    H = Math.max(1, Math.min(limit, Math.ceil(size[1] / spacing))),
     x0 = centre[0] - size[0] / 2,
     z0 = centre[1] - size[1] / 2
-  for (let j = 0; j < H; j++)
-    for (let i = 0; i < W; i++)
-      data.set(read(x0 + ((i + 0.5) * size[0]) / W, z0 + ((j + 0.5) * size[1]) / H), (j * W + i) * 4)
-  const t = new FieldTexture(data, W, H, type)
+  const samples = step(['field', W, H, type, ...size, ...centre].join(), () => {
+    const data = new Float32Array(W * H * 4)
+    for (let j = 0; j < H; j++)
+      for (let i = 0; i < W; i++)
+        data.set(read(x0 + ((i + 0.5) * size[0]) / W, z0 + ((j + 0.5) * size[1]) / H), (j * W + i) * 4)
+    return { data, pixels: type === FloatType ? undefined : packField(data, type) }
+  })
+  const { data } = samples, t = new FieldTexture(data, W, H, type, samples.pixels)
   const cell = (x, z) =>
     (Math.min(H - 1, Math.max(0, Math.floor(((z - z0) / size[1]) * H))) * W +
       Math.min(W - 1, Math.max(0, Math.floor(((x - x0) / size[0]) * W)))) *
@@ -447,6 +465,9 @@ export function coverMap(cover, size, centre, uniforms, owner) {
 
 // Internal patches use group coordinates. Public state only requests the vertex attribute.
 export const localSurface = Symbol('local surface')
+// Only the node entry supplies a living bed. The classic entry keeps its
+// original climate, relief, scatter and shader, with no TSL imports.
+export const mossLayer = Symbol('node moss')
 
 /**
  * Lays surfaces on any mesh by its world position on XZ. Use it for floors that already exist.
@@ -482,6 +503,7 @@ function buildSurfaceMaterial({
   upOnly = true,
   imprints = false, soles=false,wheelBeds=false,moulded=false,
   state = false, [localSurface]: local = false,
+  [mossLayer]: prepareMoss,
   material: host, [copyHost]: privateHost = false,
 }, acquire) {
   if (host) checkHost(host)
@@ -598,9 +620,14 @@ function buildSurfaceMaterial({
   const catchment =
     weather && area[0] * area[1] > 36 && fieldMap(area, centre, (x, z) => [height(x, z), 0, 0, 0], 0.052, 1024, FloatType)
   const elevation = catchment ? (x, z) => catchment.sample(x, z, 0) : height
+  const depositPitch = .008, depositLimit = 640, jointLimit = 1280
+  const jointSpacing = Math.max(depositPitch, area[0]/jointLimit, area[1]/jointLimit)
   let climate
+  let bed
   try {
-    climate = weather && field(area, centre, weatherField(weather, info, wear, elevation, area, centre), 0.035, 256)
+    bed = single && prepareMoss?.(list[0], weather, substrateDepth, jointSpacing, caps, uniforms.gWet)
+    const read = weather && weatherField(weather, info, wear, elevation, area, centre)
+    climate = weather && field(area, centre, bed ? bed.climate(read) : read, 0.035, 256)
   } finally { if (catchment) catchment.texture.dispose() }
   const depthBias = caps?.grove ? humusBias : 0
   function substrateDepth(x, z) {
@@ -612,8 +639,9 @@ function buildSurfaceMaterial({
       if (weight) {
         const atlas = uniforms['gBake' + i]?.value.image
         if (atlas && !l.surface.coverage) {
-          const u = Math.min(atlas.width - 1, Math.floor(((x - centre[0]) / area[0] + 0.5) * atlas.width))
-          const v = Math.min(atlas.height - 1, Math.floor(((z - centre[1]) / area[1] + 0.5) * atlas.height))
+          // A joint probe can straddle the lower edge as well as the upper one.
+          const u = Math.min(atlas.width - 1, Math.floor(clamp((x - centre[0])/area[0]+.5) * atlas.width))
+          const v = Math.min(atlas.height - 1, Math.floor(clamp((z - centre[1])/area[1]+.5) * atlas.height))
           const sample = atlas.data[4 * (v * atlas.width + u) + 3] - depthBias
           depth -= (weight * sample * l.surface.relief * l.scale) / 255
         } else depth += weight * atLayer(l, x, z, l.surface.depth) * l.scale
@@ -626,6 +654,7 @@ function buildSurfaceMaterial({
   const hasTurf = list.some((l) => l.surface.step.kind === 'grass')
   const rootPoint = []
   function substrate(x, z) {
+    if (bed?.forest) return bed.support(x, z)
     if (caps?.grove) return 1 - .96 * caps(x, z, rootPoint)[0]
     let left = 1,
       share = 0
@@ -647,7 +676,7 @@ function buildSurfaceMaterial({
         weather,
         climate,
         substrateDepth,
-        hasTurf || caps?.grove ? substrate : null,
+        hasTurf || caps?.grove || bed?.forest ? substrate : null,
         list.length === 1 && list[0].surface.name === 'volcanic',
         list.length === 1 && list[0].surface.name === 'pebbles',
         list.length === 1 && list[0].surface.name === 'wildCobbles' && weather.mud > 0.56,
@@ -655,14 +684,28 @@ function buildSurfaceMaterial({
         list.length === 1 && list[0].surface.name === 'forestFloor',
         list.length === 1 && list[0].surface.name === 'schist',
         woodland,
+        bed,
       ),
-      0.008,
-      640,
+      depositPitch,
+      bed?.joint ? jointLimit : depositLimit,
       HalfFloatType,
     )
+  if (bed) {
+    uniforms.gMossBed = { value: bed.profile, cobbles:bed.cobbles,
+      treeFoot:bed.forest && !!weather.treeFoot, get quality() { return level } }
+    const value = bed.tile()
+    uniforms.gMossTile = { value }
+    owner.keep(value)
+    // Keep CPU queries at full resolution. Minify the coverage and the
+    // height together before taking differences for the distant normals.
+    const upload = fieldUpload(deposit.texture)
+    upload.generateMipmaps = true
+    upload.minFilter = LinearMipmapLinearFilter
+  }
+  const pine = !!(caps?.grove && weather?.growth || bed?.forest && weather?.treeFoot)
   if (weather?.litter) {
     const mix = weather.litterMix
-    const value = needleMap(mix && mix[3] > mix[0], caps?.grove && weather.growth)
+    const value = needleMap(mix && mix[3] > mix[0], pine)
     uniforms.gNeedles = { value }
     owner.keep(value)
   }
@@ -689,7 +732,7 @@ function buildSurfaceMaterial({
     moulded && 'MOULDED_TREAD',
     thatch && 'THATCH',
     list[0].surface.name === 'leafMud' && 'LEAF_MUD',
-    ...growthDefines(weather?.growth, single),
+    ...growthDefines(bed?.joint ? 'joints' : weather?.growth, single),
     imprints && 'IMPRINTS', list[0].surface.name==='campSoil' && 'CAMP_SOIL', imprints?.meadow && 'IMPRINT_MEADOW', soles && 'SOLES',wheelBeds && 'WHEEL_BEDS',
     single === 'pebbles' && 'RIVERBED',
     list.some(l => l.surface.family === 'wood') && 'WOOD_GRAIN',
@@ -697,6 +740,7 @@ function buildSurfaceMaterial({
     single === 'wildCobbles' && weather?.mud > 0.56 && 'PACKED_GRIT',
     single === 'forestFloor' && 'FOREST_BED',
     woodland && 'WOODLAND',
+    pine && 'PINE_BED',
     caps?.grove && 'FOREST_ROOTS',
     single === 'gravel' && caps && 'ROOT_GRAVEL',
     single === 'volcanic' && weather && 'HEATH',
@@ -766,6 +810,7 @@ function buildSurfaceMaterial({
     track,
     climate,
     deposit,
+    [mossLayer]: bed,
     setCover,
     /** Replaces the contacts, for example when a model has loaded. */
     setContacts(list) {

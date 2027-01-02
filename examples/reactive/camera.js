@@ -1,48 +1,57 @@
 // GroundsJS, https://github.com/maxliebscher/GroundsJS
 // SPDX-FileCopyrightText: 2026 Max Liebscher
 // SPDX-License-Identifier: Apache-2.0
+// Stand ahead of the load and look back up its track. The close view
+// stays at the contact. Both keep the whole object or wheel in frame.
+// A drag swings the eye around the load and lets it glide back.
 import { PerspectiveCamera, Vector3 } from 'three'
 
-const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
+// Metres to the right, above the ground and ahead of the load, then the
+// field of view and the distance factor of an upright picture.
+const shots = {
+  cart: { follow: [[3.3, 1.2, 4.3], [-0.2, 0.68, -0.15], 38, 1.95], tracks: [[2.75, 0.85, -4.15], [0.25, 0.70, -0.75], 36, 1.9] },
+  barrel: { follow: [[1.12, 0.66, 1.5], [-0.14, 0.24, -0.34], 38, 1.8], tracks: [[1.72, 0.62, -0.5], [-0.05, 0.2, -0.42], 38, 1.7] },
+  sledge: { follow: [[1.95, 1.0, 2.85], [-0.2, 0.40, -0.95], 42, 1.7], tracks: [[1.45, 0.6, -2.5], [0.2, 0.28, -0.75], 38, 1.8] },
+  axle: { follow: [[2.0, 1.02, 2.7], [-0.2, 0.42, -0.72], 38, 1.85], tracks: [[1.95, 0.7, -2.35], [0.35, 0.42, -0.3], 38, 1.8] }
+}
 export function chaseCamera() {
-  const camera = new PerspectiveCamera(45, 1, 0.035, 210)
-  const target = new Vector3(), eye = new Vector3(), focus = new Vector3(), support = { normal: [0, 1, 0] }
-  let view = 'follow', angle = 0, tilt = 0, zoom = 1, heading = 0
-  function select(name) { view = name; angle = tilt = 0; zoom = 1 }
-  function orbit(x, y) { angle += x; tilt = clamp(tilt + y, -0.46, 1.08) }
-  function dolly(by) { zoom = clamp(zoom * Math.exp(by), 0.34, 2.45) }
-  function update(s, ground, seconds, cut) {
-    const track = view === 'tracks', wide = view === 'wide', side = view === 'side', print = view === 'print'
-    const drive = s.drive, low = s.motion === 'prone' || s.motion === 'crawl' || s.motion === 'slide'
-    const height = ground.surfaceAt(s.x, s.z, support).undisturbed
-    const base = drive ? s.origin.y - 0.36 : s.origin.y
-    const back = wide ? 7.3 : print ? 0.81 : track ? 2.05 : side ? (drive ? 5.3 : 3.18) : drive ? 5.91 : low ? 3.26 : 3.97
-    const lift = wide ? 5.96 : print ? 0.61 : track ? 0.74 : side ? 0.61 : drive ? 2.13 : low ? 1.26 : 1.57
-    const pitch = clamp(Math.atan2(lift, back) + tilt, 0.052, 1.525)
-    const radius = Math.hypot(back, lift) * zoom
-    const delta = Math.atan2(Math.sin(s.heading - heading), Math.cos(s.heading - heading))
-    heading = cut ? s.heading : heading + delta * (1 - Math.exp(-10 * seconds))
-    const yaw = heading + angle + (side ? 1.34 : wide ? 0.51 : print ? -0.72 : track ? -0.28 : 0)
-    const lead = print ? -0.61 : track ? (drive ? -1.97 : -1.24) : wide ? -0.17 : 0
-    const shoulder = print ? -0.058 : track ? (drive ? 0.78 : 0.09) : wide || side || drive ? 0 : 0.36 * clamp(camera.aspect, 0.25, 1)
-    target.set(s.x, 0, s.z).addScaledVector(s.forward, lead).addScaledVector(s.right, shoulder)
-    const detail = print || track
-    const plane = detail ? ground.surfaceAt(target.x, target.z, support).undisturbed : height
-    target.y = detail ? plane - (print ? 0.073 : 0.018) : wide ? height + 0.22
-      : base + (drive ? 0.98 : low ? 0.31 : s.posture === 'crouch' ? 0.705 : 0.923)
-    const az = Math.cos(pitch) * radius
-    eye.set(target.x - Math.sin(yaw) * az, plane + Math.sin(pitch) * radius, target.z + Math.cos(yaw) * az)
-    // Allow room for the bank behind a downhill subject.
-    const deltaY = ground.surfaceAt(eye.x, eye.z, support).undisturbed - plane
-    eye.y += clamp(deltaY, -0.31, 4.7) * (wide ? 0.45 : 0.91)
-    eye.y = Math.max(eye.y, ground.at(eye.x, eye.z) + 0.115)
-    if (s.air > 0) { eye.y += 0.32 * (base - height); target.y -= 0.19 * (base - height) }
-    if (cut) { camera.position.copy(eye); focus.copy(target) }
-    else {
-      camera.position.lerp(eye, 1 - Math.exp(-12 * seconds))
-      focus.lerp(target, 1 - Math.exp(-16 * seconds))
-    }
-    camera.lookAt(focus)
+  const camera = new PerspectiveCamera(38, 1, 0.05, 260), target = new Vector3(), sample = { normal: [0, 1, 0] }
+  const clamp = (v, low, high) => Math.min(high, Math.max(low, v))
+  let view = 'follow', yaw = 0, pitch = 0, wantYaw = 0, wantPitch = 0, idle = 0
+  /** Swing by radians, to the side and up. */
+  function look(side, up) {
+    wantYaw = clamp(wantYaw + side, -0.8, 0.8); wantPitch = clamp(wantPitch + up, -0.22, 0.6); idle = 0
   }
-  return { camera, select, update, dolly, orbit, get view() { return view } }
+  function home() { yaw = pitch = wantYaw = wantPitch = 0 }
+  /** Follow the hand, then return after a rest. True while the eye moves. */
+  function glide(seconds, held) {
+    idle = held ? 0 : idle + seconds
+    if (idle > 2.5) { const k = Math.exp(-1.6 * seconds); wantYaw *= k; wantPitch *= k }
+    const k = 1 - Math.exp(-10 * seconds), a = (wantYaw - yaw) * k, b = (wantPitch - pitch) * k
+    yaw += a; pitch += b
+    if (Math.abs(a) + Math.abs(b) + Math.abs(yaw) + Math.abs(pitch) < 1e-4) { home(); return false }
+    return Math.abs(a) + Math.abs(b) > 1e-6
+  }
+  function resize(width, height) { camera.aspect = width / height }
+  function select(name) { view = name }
+  function update(s, ground) {
+    const [from, to, fov, back] = shots[s.piece][view === 'tracks' ? 'tracks' : 'follow']
+    const upright = Math.min(1, Math.max(0, (1.5 - camera.aspect) / 0.95)), k = (1 + (back - 1) * upright) * (view === 'wide' ? 1.5 : 1)
+    const floor = (x, z) => ground.surfaceAt(x, z, sample).undisturbed
+    // An upright picture looks more along the track and from higher up.
+    target.set(s.x + to[0], 0, s.z - to[2]); target.y = floor(target.x, target.z) + to[1]
+    // A slow sway gives the eye depth while the load moves.
+    const sway = 0.045 * Math.sin((s.time ?? 0) * 0.45) + yaw, dx = (from[0] - to[0]) * k * (1 - 0.22 * upright), dz = -(from[2] - to[2]) * k
+    const x = target.x + dx * Math.cos(sway) - dz * Math.sin(sway), z = target.z + dz * Math.cos(sway) + dx * Math.sin(sway)
+    camera.position.set(x, floor(x, z) + from[1] * (1 + (k - 1) * 1.05), z)
+    if (pitch) {
+      const flat = Math.hypot(x - target.x, z - target.z), rise = camera.position.y - target.y
+      const reach = Math.hypot(flat, rise), tilt = Math.min(1.35, Math.atan2(rise, flat) + pitch), k = reach * Math.cos(tilt) / flat
+      camera.position.set(target.x + (x - target.x) * k, target.y + reach * Math.sin(tilt), target.z + (z - target.z) * k)
+      camera.position.y = Math.max(camera.position.y, floor(camera.position.x, camera.position.z) + 0.25)
+    }
+    camera.fov = fov + 8 * upright; camera.updateProjectionMatrix()
+    camera.lookAt(target); camera.updateMatrixWorld()
+  }
+  return { camera, resize, select, look, home, glide, update, get view() { return view } }
 }

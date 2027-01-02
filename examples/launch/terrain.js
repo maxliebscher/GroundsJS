@@ -33,7 +33,7 @@ vec3 contact(vec2 p){
   vec2 fade=smoothstep(vec2(.0),vec2(.093),min(uv,1.-uv));
   return texture2D(marks,uv).rgb*fade.x*fade.y;
 }
-// Changed the close mud study to use its own sediment mesh.
+// The close view of the mud has a separate sediment mesh.
 ${trackBed}
 float meshPoint(vec2 p){
   return texture2D(hills,(p-vec2(mid,0.))/vec2(24.,12.)+.5).r;
@@ -168,8 +168,7 @@ void main(){
       float stone=smoothstep(.37,.79,chip+.29*fine);
       float stain=.31*mottle+.24*chip+.18*broad+.14*plate.y+.13*stone;
       vec3 earth=mix(vec3(.584,.436,.281),vec3(.967,.881,.69),stain);
-      // Changed the worn bed to drain its raised soil first. Compacted
-      // floors retain moisture and absorb more of the grazing light.
+      // Raised soil drains first. Compacted floors retain moisture and absorb more grazing light.
       float compression=smoothstep(.002,.033,b.trough);
       float drained=b.wheel*(1.-b.rut)*(1.-.42*compression);
       earth*=mix(vec3(1.),vec3(.403,.322,.269)+b.wheel*vec3(.261,.217,.153)

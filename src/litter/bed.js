@@ -34,7 +34,7 @@ const colours = {
   oak:[0x884a25,0xa65d32,0xc1894b], birch:[0xdbaf3a,0xd5a64e,0xb99831],
   poplar:[0xe0ba4b,0xc08932,0xce933f], hornbeam:[0x8c5631,0xb57541,0x9e652e],
   pebble:[0x70685d,0x837c6a,0x554f49,0x938369], stone:[0x706758,0x655b54,0x827968,0x96826b],
-  beech:[0xae6129,0xc47a38,0xce9056],
+  beech:[0xae6129,0xc47a38,0xb6a68d],
   maple:[0xf6c84c,0xd18a32,0xa95232,0xebaa52,0xd4a347,0xc38f4a,0xecd480], rot:[0x644333,0x855a32,0x483929],
   duff:[0x683e2a,0x966345,0x503b30], needle:[0x946241,0x624437], thuja:[0xb26e49,0x643a28], cone:[0x503329],
   straw:[0xd3b680,0x99805b], seed:[0xb59262], petal:[0xffefd7,0xf5c794,0xf6d8cc,0xe9d8a9]
@@ -52,6 +52,9 @@ function colourOf(kind, phase, light, age, season, blade) {
     if (season === 'winter') c.lerp(new Color(0x756048), .49)
     c.lerp(new Color(0x563320), age * .87)
   }
+  // The same pigment feeds both the distant print and the live leaf.
+  // Keep the hue when a bright swatch lands in an exposed patch.
+  if (blade) light = Math.min(light,.52 / Math.max(c.r,c.g,c.b))
   return c.multiplyScalar(light)
 }
 

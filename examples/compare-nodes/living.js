@@ -170,6 +170,7 @@ export async function livingScene(api, renderer, textures, shot, enabled, view) 
     shot.baseline && !enabled ? [{ surface: shot.baseline(api) }] :
     name ? [name] : [{ surface: 'pavers', angle: .23, scale: 1.04 },
       { surface: 'aggregate', angle: -.27, scale: .87, mask: (x, z) => .5 + z + .08 * Math.sin(x * 3) }]
+  const living = shot.motion ? !!shot.integrated : finish || (enabled && (feature ? { ...isolation, [feature]:true } : true))
   const ground = shot.roots ? api.createLitter({
     ...api.groundPresets.leafMud, textures, quality, size: area, bedType: 'roots', density: 0,
   }) : api.createSurfaces({
@@ -179,7 +180,7 @@ export async function livingScene(api, renderer, textures, shot, enabled, view) 
       ? api.getSurface('cartTrack').profile([[-8, -.72], [9, -.72], [19, .81]])
       : api.createGrounds({ seed: 815, height: x => slope * x }),
     weather: shot.weather,
-    living: shot.motion ? !!shot.integrated : finish || (enabled && (feature ? { ...isolation, [feature]: true } : true)),
+    living: living && { ...living, moss:false },
   })
   let depth, snow
   const shadows = renderer?.shadowMap?.enabled
