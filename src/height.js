@@ -127,7 +127,7 @@ export function createGrounds({paths=[],areas=[],walks=[],standing=[],uneven=0,h
    if(k<=0)continue
    raise+=a.lift*k*(a.reach<Infinity?1-smooth(a.soft,a.soft+a.reach,-d):1);rough=max(rough,a.uneven*k);area=max(area,k)
   }
-  let lift=0,cut=0,bankTop=0,over=0,ruts=0,crown=0,edge=0,moisture=0,distance=1e7,mask=0,id=-1,side=1,along=0,lug=0
+  let lift=0,cut=0,bankTop=0,over=0,ruts=0,crown=0,edge=0,moisture=0,distance=1e7,mask=0,id=-1,side=1,along=0,lug=0,explicitCut=false
   for(let i=0;i<routes.length;i++){
    const r=routes[i],h=r.half,b=r.box
    // A way far off leaves no trace. It only counts if it could still be the nearest one.
@@ -160,6 +160,7 @@ export function createGrounds({paths=[],areas=[],walks=[],standing=[],uneven=0,h
       mask=max(mask,lane)
       continue
     }
+    explicitCut=true
     profile(r,l,cross,Math.sqrt(end2),wheel,x,z)
     const bed=wheel.bed
     const lip=min(.035,r.rutDepth*(r.tread ? .46 : .014/.078))*wheel.rim*r.strength
@@ -210,7 +211,7 @@ export function createGrounds({paths=[],areas=[],walks=[],standing=[],uneven=0,h
    mask=max(mask,influence)
   }
   // A later crown cannot refill a shallow cut. Only its displaced rim can.
-  lift=(explicit.length && cut>0 ? over : lerp(bankTop,over,smooth(0,.035,cut)))-cut
+  lift=(explicitCut && cut>0 ? over : lerp(bankTop,over,smooth(0,.035,cut)))-cut
   out.trackLift=lift;out.lug=lug
   out.distance=distance;out.route=id;out.side=side;out.along=along
   out.area=area

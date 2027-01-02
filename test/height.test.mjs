@@ -29,3 +29,18 @@ const sunken=createGrounds({paths:[{points:[[0,-9],[0,9]],width:3,strength:0,sin
 const rough=createGrounds({uneven:.05});let lo=1,hi=-1;for(let i=0;i<4000;i++){const y=rough.at(i%63*.7,i*.031);lo=Math.min(lo,y);hi=Math.max(hi,y)}
 assert(lo<-.012&&hi>.012&&hi<.05&&lo>-.05)
 assert.throws(()=>createGrounds({areas:[{points:[[0,0],[1,1]]}]}),RangeError);assert.throws(()=>createGrounds({areas:[{points:square,soft:0}]}),RangeError)
+
+// an explicit wheel path far away must not change an old-style path
+{
+  const oldOnly=createGrounds({paths:[{points:[[0,0],[20,0]],width:3.7,strength:1}]})
+  const mixed=createGrounds({paths:[
+    {points:[[0,0],[20,0]],width:3.7,strength:1},
+    {points:[[200,0],[220,0]],width:3.7,tread:'tractor',strength:1}
+  ]})
+  for(let x=1;x<10;x+=.5)for(let z=0;z<2;z+=.05){
+    const a=oldOnly.sample(x,z,{}).y
+    const b=mixed.sample(x,z,{}).y
+    assert(Math.abs(a-b)<1e-9)
+  }
+}
+
