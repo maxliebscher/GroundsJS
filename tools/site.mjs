@@ -40,7 +40,7 @@ export async function buildSite(output=join(root,'site')) {
   for (const file of ['LICENSE','NOTICE']) await copy('node_modules/weedsjs/'+file,'vendor/weedsjs/'+file)
   for(const dir of ['src','textures','examples']) await tree(dir)
   for(const name of ['InterTight.ttf','InterTight.ttf.license','OFL.txt']) await copy('examples/launch/type/'+name)
-  for(const file of ['LICENSE','NOTICE','LICENSE-MEDIA.md','tools/story.mjs','tools/score.mjs']) await copy(file)
+  for(const file of ['LICENSE','NOTICE','LICENSE-MEDIA.md','tools/story.mjs','tools/score.mjs','docs/media/share.jpg']) await copy(file)
   const launch=html(await read('examples/launch.html'))
   await write('index.html',launch.replace('<head>','<head>\n<base href="./examples/">'))
   await write('.nojekyll','')
