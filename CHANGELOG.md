@@ -11,6 +11,10 @@
 - Slow graphics chips draw each load with fewer pixels until it moves smoothly.
 - One bar at the bottom takes the colour of the ground. Arrow keys and swipes change the piece, and the page plays by itself until you click.
 
+### Demo pages
+
+- Every demo page now links to the start page and to the source code at the end of its controls. The launch page has the source link at the top right.
+
 ### Beech floor and meadow soil
 
 - Added `createBeechFloor` and `createMeadowSoil` to `groundsjs/nodes`, with [TypeScript options and local surface queries](docs/API.md#beech-floor-and-meadow-soil). Both generate their textures from the seed.
