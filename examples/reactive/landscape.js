@@ -234,7 +234,7 @@ export function makeLandscape(scene, ground, seed, kit, grade = 0, tsl = null) {
     haze.set(horizon, zenith)
     // The sun stands ahead of the load and low. Snow shows its ruts best
     // when the sun comes from the far side.
-    direction.fromArray((evening ? { snow: [-0.5, 0.25, -0.85], mud: [0.72, 0.44, -0.52] } : { snow: [-0.64, 0.56, -0.46], mud: [0.6, 0.62, -0.5], wetSand: [0.7, 0.44, -0.56] })[ground.material]
+    direction.fromArray((evening ? { snow: [-0.5, 0.25, -0.85], mud: [0.46, 0.28, -0.84] } : { snow: [-0.64, 0.56, -0.46], mud: [0.6, 0.62, -0.5], wetSand: [0.7, 0.44, -0.56] })[ground.material]
       ?? (evening ? [0.55, 0.25, -0.8] : [0.42, 0.5, -0.74])).normalize()
     dome.shade(horizon, direction, evening)
     across.crossVectors(axis, direction).normalize(); vertical.crossVectors(direction, across)
@@ -242,6 +242,8 @@ export function makeLandscape(scene, ground, seed, kit, grade = 0, tsl = null) {
     ambient.setRGB(evening ? 0.122 : 0.255, evening ? 0.191 : 0.388, evening ? 0.36 : 0.571)
     const mud = ground.material === 'mud'
     if (mud) { direct.multiplyScalar(1.7); ambient.multiplyScalar(0.92) }
+    // Keep the grain of sunlit snow below white.
+    if (ground.material === 'snow' && !evening) direct.multiplyScalar(0.76)
     ground.setSun(direction, direct, ambient)
     sun.color.setHex(evening ? 0xffb979 : 0xffefd7); sun.intensity = (evening ? 3.56 : 3.1) * (mud ? 1.6 : 1)
     if (!skies.has(evening)) {

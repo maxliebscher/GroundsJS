@@ -180,7 +180,7 @@ const strip = 4
 // cards, in the colour of the sod below.
 /** Tufts along both sides of the lane in strips that are filled one per frame. */
 export function makeSward({ seed, lean, material, border, floor: bed, hue }) {
-  const group = new Group(), matrix = new Matrix4(), at = new Vector3(), q = new Quaternion(), size = new Vector3(), up = new Vector3(0, 1, 0), tone = new Color()
+  const group = new Group(), matrix = new Matrix4(), at = new Vector3(), q = new Quaternion(), size = new Vector3(), up = new Vector3(0, 1, 0), slope = new Vector3(), tip = new Quaternion(), tone = new Color()
   const none = new Matrix4().makeScale(0, 0, 0), base = new Color(0.125, 0.134, 0.05), bright = 1.42
   const picture = swardPicture(seed), flat = material.clone()
   flat.map = picture; cutOut(flat)
@@ -207,7 +207,11 @@ export function makeSward({ seed, lean, material, border, floor: bed, hue }) {
         hue(side * x, z, d, tone).multiply(base).multiplyScalar((span ? bright : 1) * (0.85 + 0.35 * r(5)))
         // A few dry stalks between the green.
         if (r(6) < 0.13) { tone.r *= 1.3; tone.g *= 1.1; tone.b *= 1.35 }
-        at.set(side * x, bed(side * x, z, d) - (span ? 0.12 * h : 0.006), z); q.setFromAxisAngle(up, v * 60)
+        const foot = bed(side * x, z, d)
+        at.set(side * x, foot - (span ? 0.12 * h : 0.006), z); q.setFromAxisAngle(up, v * 60)
+        // On the hill a tuft leans with the slope. So it is as bright as the sod
+        // around it and does not glow on the side away from the sun.
+        if (d > 2.4) q.premultiply(tip.setFromUnitVectors(up, slope.set((foot - bed(side * (x + 0.6), z, d + 0.6)) * side / 0.6, 1, (foot - bed(side * x, z + 0.6, d)) / 0.6).normalize()))
         const across = span ? span * (0.8 + 0.4 * r(7)) : pace * (0.55 + 0.35 * r(7))
         mesh.setMatrixAt(n, matrix.compose(at, q, size.set(across, h, across))); mesh.setColorAt(n++, tone)
       }
