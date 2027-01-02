@@ -462,7 +462,7 @@ test('the README count and media slots follow the registry and edit',()=>{
     assert.equal(shotAt(cue(shot)+i).name,shot)
     if(name!=='launch.jpg'){
       const time=((cue(shot)+i)/fps).toFixed(3)
-      assert.ok(readme.includes('launch.html?t='+time+'"><img src="docs/media/'+name),name)
+      assert.ok(readme.includes('launch.html?t='+time+'"><img src="https://raw.githubusercontent.com/maxliebscher/GroundsJS/main/docs/media/'+name),name)
     }
   }
 })

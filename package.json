@@ -1,11 +1,29 @@
 {
   "name": "groundsjs",
   "version": "0.3.0",
-  "private": true,
   "description": "Static and deformable Three.js grounds, from paving and lawns to deep snow, mud and sand.",
   "type": "module",
   "main": "./src/index.js",
   "license": "Apache-2.0",
+  "homepage": "https://maxliebscher.github.io/GroundsJS/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maxliebscher/GroundsJS.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maxliebscher/GroundsJS/issues"
+  },
+  "keywords": [
+    "three",
+    "threejs",
+    "webgpu",
+    "webgl2",
+    "terrain",
+    "ground",
+    "snow",
+    "paving",
+    "tsl"
+  ],
   "author": "Max Liebscher (https://github.com/maxliebscher)",
   "sideEffects": false,
   "types": "./src/index.d.ts",
@@ -20,7 +38,7 @@
     "./flow": { "types": "./src/flow/index.d.ts", "default": "./src/flow/index.js" },
     "./reactive": { "types": "./src/reactive/index.d.ts", "default": "./src/reactive/index.js" }
   },
-  "files": ["NOTICE", "LICENSE-MEDIA.md", "CHANGELOG.md", "src", "textures", "docs/*.md", "docs/media/*.webp"],
+  "files": ["NOTICE", "LICENSE-MEDIA.md", "CHANGELOG.md", "src", "textures", "docs/*.md"],
   "scripts": {
     "dev": "node tools/serve.mjs",
     "compare:nodes": "node tools/compare-nodes.mjs",
@@ -43,5 +61,8 @@
     "weedsjs": "github:maxliebscher/WeedsJS#ffd691e7a6c3a971dd07d5c565cfee4055730a9a",
     "three": "0.187.0",
     "typescript": "5.9.3"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
