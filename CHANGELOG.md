@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Tracks in the field lab
+
+- The [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/) now shows a log wagon in snow, an oak barrel in mud, a stone sledge on a windlass rope in sand and a tractor axle in wet sand. Each object presses its own shape into the ground.
+- Reactive mud varies between drying and soaked patches in a browner tone. Its wet shine lies in calm patches instead of bright streaks. Distant tracks fade over a longer stretch. Crumbs and fine sand stay sharp at a low viewing angle.
+- In the field lab, drag the picture to look around and click it to push the load or pay out more rope. Pieces change only from the bar and the arrow keys. Space pauses.
+- Spruces and hills fade into the colour of the sky behind them. The mud lane lies in a meadow of tufts that thins out towards the wood, with curled and half-buried leaves.
+- Slow graphics chips draw each load with fewer pixels until it moves smoothly.
+- One bar at the bottom takes the colour of the ground. Arrow keys and swipes change the piece, and the page plays by itself until you click.
+
 ### Beech floor and meadow soil
 
 - Added `createBeechFloor` and `createMeadowSoil` to `groundsjs/nodes`, with [TypeScript options and local surface queries](docs/API.md#beech-floor-and-meadow-soil). Both generate their textures from the seed.

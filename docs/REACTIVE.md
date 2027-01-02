@@ -30,64 +30,34 @@ ground.dispose()
 
 ## Field lab
 
-Open the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/). To run it locally, use `npm install` and `npm run dev` in a checkout, then open `/examples/reactive/` on the local server. WebGL 2 is required. Start on snow with a short approach path, or reset to clear it. A marked mannequin is included, with cyan on its left and yellow on its right.
+Open the [field lab](https://maxliebscher.github.io/GroundsJS/examples/reactive/) or run `npm run dev` in a checkout with dependencies installed and open `/examples/reactive/` locally.
 
-| Action | Keyboard or mouse | Standard gamepad |
-| --- | --- | --- |
-| Move and steer | W, A, S, D or arrows | Left stick |
-| Run | Shift | Right bumper |
-| Jump or brake | Space | A |
-| Crouch or stand | C | X |
-| Lie down or stand | X | B |
-| Drive or exit | V | Y |
-| Slide down sand or stand | F | D-pad down |
-| Choose surface | 1–4 | Left bumper cycles |
-| Switch day and evening | L | D-pad up |
-| Reset position and tracks | R | Back |
-| Pause or resume | P | Start |
-| Look around | Drag | Right stick |
-| Zoom and recenter | Wheel and double-click | |
-| Controls and sound | H and M | |
+The tour starts in motion. Choose a piece, use the left and right arrows or swipe on the bar to take over. Click the picture to push the load or pay out more rope. Drag to look around. Space or the last button pauses. The last three buttons switch to a closer view, change the light and pause or resume. Each piece keeps its tracks when you leave it. All four move by their own weight.
 
-Hold the brake and accelerate to spin the rear wheels. The triggers also drive forward and reverse. Sound starts muted. Controls include detail, camera angle, a view of the field channels and optional refill. Fresh snow adds 5 mm/s to a depression. Wind moves loose snow or dry sand. This demonstrates deposition on the ground only.
+- A wagon with spruce logs rolls down a snowy lane. Front and rear wheels share two ruts, as wide as the iron tyres.
+- An oak barrel rolls down a wet farm track. Its belly presses a curved trough, the hoops draw lines in it, every joint between two staves leaves a rib and a low roll of mud builds up ahead. One side is heavier, so it rocks as it rolls. Older ruts beside it hold puddles.
+- A stone on a sledge is let down a dune. The drum of the windlass turns by exactly the rope it pays out.
+- An old tractor axle rolls down a wet slope. Each lug leaves its own bar in the wet sand.
 
-### Optional host inputs
+`examples/reactive/tracks.js` shows how to press a body of any shape into the ground: pose the body first, then stamp its profile in flat pieces. The load of each piece is the gap between the undisturbed bed and the body. `cask.js` holds the barrel and its motion without any page code.
 
-The field lab works on its own. A host may map `ground-contacts` to an ES module providing `createGroundContacts`, `createGroundEffects` and `footSound`. This enables coating transfer, particles, rolling contact events and sound.
-
-Map `ground-rig` to a Y-up GLB in metres to replace the mannequin. The rig uses these clips.
-
-- `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`
-- `Jump_Start`, `Jump_Loop`, `Jump_Land`
-- `Crouch_Idle_Loop`, `Crouch_Fwd_Loop`, `Crawl_Idle_Loop`, `Crawl_Fwd_Loop`
-- `Driving_Loop`, `Slide_Loop`
-
-The approaching boot moves slightly closer to the centreline on packed snow. A planted sole keeps its horizontal position. Its centre rests on the matching bed triangle. The solver tilts it across the heel, toe and sides, adjusts step length with speed and slope, lowers the pelvis to keep the knee in reach and solves the two leg segments after sampling the animation. Small grooves can run under the edges of a rigid shoe. Crawling hands and knees leave additional marks. The sliding wrist follows the surface.
+The models come from [AlltagJS](https://github.com/maxliebscher/AlltagJS), [WeedsJS](https://github.com/maxliebscher/WeedsJS) and [GeoloJS](https://github.com/maxliebscher/GeoloJS) and some parts made for this page. They are packed ahead, so neither the page nor the library loads these modules. Run `node --max-old-space-size=3000 tools/bake-tracks.mjs` to rebuild the models and `python tools/track-maps.py` for the finishes. The second script needs NumPy, SciPy and Pillow.
 
 ### Repeatable views
 
-Use URL parameters to start in a particular state. For example, [slide in evening light](https://maxliebscher.github.io/GroundsJS/examples/reactive/?ground=sand&mode=slide&light=evening) or [drive in snow](https://maxliebscher.github.io/GroundsJS/examples/reactive/?mode=drive).
+Use `mode=cart|barrel|sledge|axle` or `ground=snow|mud|sand|wetSand` to select a shot. `light=evening`, `view=tracks`, `quality=high|medium|low` and `seed=815` control the initial view. Use `backend=webgl` for the classic renderer or `backend=webgpu` for the node path. By default the demo uses the node path where WebGPU is exposed and WebGL otherwise.
 
-- `ground=snow|mud|sand|wetSand`, `quality=high|medium|low`, `seed=815`
-- `mode=stand|crouch|prone|drive|slide`, `light=evening`, `refill=off|wind|snow`
-- `view=follow|side|print|tracks|wide`, `clean` hides the controls, `fresh` removes the approach path
-- `rig=0&contacts=0` disables the optional rig and contacts.
-- `still` disables the real-time loop. Call `lab.advance(seconds, controls)` for a repeatable sequence. Real-time simulation uses a fixed 60 Hz clock, drawing at most 60 moving frames per second, then sleeping when idle. Enabled refill draws at up to 8 Hz while idle.
+Use `clean` to hide the bar, `fresh` to omit the approach, and `still` to stop the live clock. With `?still&clean`, try:
 
 ```js
-// In the console with ?still&clean
-lab.advance(2.42, { move: 1 })
-lab.view('print')
-lab.light(true)
-lab.view('side')
-lab.open('mud')
-lab.advance(0.95, { jump: true })
-lab.open('snow', 'high', 'drive')
-lab.advance(0.5, { move: 1, spin: true })
-lab.advance(2.6, { move: 1, turn: 0.1 })
+await lab.open('barrel')
+lab.advance(2.5)
 lab.view('tracks')
-lab.summary()
+lab.light(true)
+await lab.open('sand')
 ```
+
+For a CPU-only framing check run `node --max-old-space-size=2500 tools/tracks-preview.mjs` and optionally append `portrait` or `close`. The PNGs under `output/tracks/` show the actual loads and a sampled near field. Light, textures, scenery and shadows are not reproduced.
 
 ## Choosing a surface
 

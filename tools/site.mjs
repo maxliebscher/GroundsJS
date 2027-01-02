@@ -24,7 +24,7 @@ export async function buildSite(output=join(root,'site')) {
       const path=join(dir,entry.name)
       if(entry.isDirectory()) await tree(path)
       else if(entry.name.endsWith('.html')) await write(path,html(await read(path)))
-      else if(/\.(js|css|webp)$/.test(entry.name)) await copy(path)
+      else if(/\.(js|css|webp|bin)$/.test(entry.name)) await copy(path)
     }
   }
   function html(source) {

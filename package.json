@@ -36,6 +36,8 @@
   "peerDependencies": { "three": ">=0.185.1 <0.189" },
   "devDependencies": {
     "@types/three": "0.187.0",
+    "alltagjs": "github:maxliebscher/AlltagJS#ef9ab35986a86de3f5a596935ac988ead524abb8",
+    "geolojs": "github:maxliebscher/GeoloJS#ae12080f13f3c91b43fb7d3ddf1aef35f51161cd",
     "playwright": "1.62.1",
     "konstruktjs": "github:maxliebscher/KonstruktJS#26472975abd4a08d17d1468e455a10a6c403b502",
     "weedsjs": "github:maxliebscher/WeedsJS#ffd691e7a6c3a971dd07d5c565cfee4055730a9a",
